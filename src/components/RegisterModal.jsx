@@ -325,9 +325,8 @@ export default function RegisterModal({
       const missingDocs = [];
       if (!photoPreview) missingDocs.push('รูปถ่ายหน้าตรง 1 นิ้ว');
       if (!idCardPreview) missingDocs.push('สำเนาบัตรประชาชน');
-      if (!houseRegPreview) missingDocs.push('สำเนาทะเบียนบ้าน');
       if (missingDocs.length > 0) {
-        setErrorMessage(`ไม่สามารถผ่านขั้นตอนนี้ได้ กรุณาแนบรูปเอกสารให้ครบทั้ง 3 รายการ (ยังขาด: ${missingDocs.join(', ')})`);
+        setErrorMessage(`ไม่สามารถผ่านขั้นตอนนี้ได้ กรุณาแนบรูปเอกสารให้ครบทั้ง 2 รายการ (ยังขาด: ${missingDocs.join(', ')})`);
         return;
       }
     }
@@ -444,9 +443,8 @@ export default function RegisterModal({
       const missingDocs = [];
       if (!photoPreview) missingDocs.push('รูปถ่ายหน้าตรง 1 นิ้ว');
       if (!idCardPreview) missingDocs.push('สำเนาบัตรประชาชน');
-      if (!houseRegPreview) missingDocs.push('สำเนาทะเบียนบ้าน');
       if (missingDocs.length > 0) {
-        setErrorMessage(`กรุณาแนบรูปเอกสารหลักฐานให้ครบทั้ง 3 รายการ (ยังขาด: ${missingDocs.join(', ')})`);
+        setErrorMessage(`กรุณาแนบรูปเอกสารหลักฐานให้ครบทั้ง 2 รายการ (ยังขาด: ${missingDocs.join(', ')})`);
         setCurrentStep(4);
         return;
       }
@@ -497,7 +495,6 @@ export default function RegisterModal({
 
       const finalAvatar = await resolveAttachmentUrl(photoPreview, photoDataUrl);
       const finalIdCard = await resolveAttachmentUrl(idCardPreview, idCardDataUrl);
-      const finalHouseReg = await resolveAttachmentUrl(houseRegPreview, houseRegDataUrl);
       const finalSlip = slipPreview ? await resolveAttachmentUrl(slipPreview, slipDataUrl) : null;
 
       // Allocate official 6-digit Member ID atomically from central cloud ONLY AFTER all attachments succeed
@@ -548,8 +545,8 @@ export default function RegisterModal({
         avatarDataUrl: safeDataUrl(photoDataUrl, photoPreview),
         idCardSlip: finalIdCard,
         idCardDataUrl: safeDataUrl(idCardDataUrl, idCardPreview),
-        houseSlip: finalHouseReg,
-        houseDataUrl: safeDataUrl(houseRegDataUrl, houseRegPreview),
+        houseSlip: null,
+        houseDataUrl: null,
         transferSlip: finalSlip,
         slipDataUrl: safeDataUrl(slipDataUrl, slipPreview),
         registeredDate: `${nowDate.getDate()} ${thaiMonthsShort[nowDate.getMonth()]} ${currentYearBe}`,
@@ -1168,8 +1165,8 @@ export default function RegisterModal({
 
               {/* ================= STEP 4: แนบเอกสารหลักฐาน ================= */}
               {currentStep === 4 && (() => {
-                const attachedCount = (photoPreview ? 1 : 0) + (idCardPreview ? 1 : 0) + (houseRegPreview ? 1 : 0);
-                const allAttached = attachedCount === 3;
+                const attachedCount = (photoPreview ? 1 : 0) + (idCardPreview ? 1 : 0);
+                const allAttached = attachedCount === 2;
                 return (
                 <div className="space-y-4 animate-in fade-in duration-200">
                   <div className="p-4 bg-white rounded-2xl border border-slate-200 space-y-4 shadow-xs">
@@ -1183,12 +1180,12 @@ export default function RegisterModal({
                             หัวข้อที่ 4: แนบเอกสารหลักฐาน (Document Attachments)
                           </h4>
                           <p className="text-[11px] text-slate-500">
-                            แนบรูปถ่ายหน้าตรง และสำเนาเอกสารรับรองถูกต้อง (บังคับแนบครบทั้ง 3 รายการ)
+                            แนบรูปถ่ายหน้าตรง และสำเนาบัตรประชาชนรับรองถูกต้อง (บังคับแนบครบทั้ง 2 รายการ)
                           </p>
                         </div>
                       </div>
                       <span className="text-[10.5px] font-bold text-rose-700 bg-rose-50 px-2.5 py-0.5 rounded-full border border-rose-300">
-                        * บังคับแนบครบทั้ง 3 รูป
+                        * บังคับแนบครบทั้ง 2 รูป
                       </span>
                     </div>
 
@@ -1202,25 +1199,25 @@ export default function RegisterModal({
                         {allAttached ? (
                           <>
                             <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                            <span>แนบเอกสารครบทั้ง 3/3 รายการแล้ว พร้อมดำเนินการต่อ</span>
+                            <span>แนบเอกสารครบทั้ง 2/2 รายการแล้ว พร้อมดำเนินการต่อ</span>
                           </>
                         ) : (
                           <>
                             <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
-                            <span>กรุณาแนบรูปเอกสารให้ครบทั้ง 3 รายการจึงจะสามารถไปขั้นตอนถัดไปได้</span>
+                            <span>กรุณาแนบรูปเอกสารให้ครบทั้ง 2 รายการจึงจะสามารถไปขั้นตอนถัดไปได้</span>
                           </>
                         )}
                       </span>
                       <span className={`font-mono font-bold px-2 py-0.5 rounded-md text-[11px] shrink-0 ${
                         allAttached ? 'bg-emerald-200/80 text-emerald-900' : 'bg-amber-200/80 text-amber-900'
                       }`}>
-                        {attachedCount}/3
+                        {attachedCount}/2
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       {/* Photo 1 Inch */}
-                      <div className={`p-3.5 rounded-xl text-center flex flex-col items-center justify-between border-2 border-dashed transition ${
+                      <div className={`p-4 rounded-xl text-center flex flex-col items-center justify-between border-2 border-dashed transition ${
                         photoPreview ? 'bg-emerald-50/60 border-emerald-400' : 'bg-rose-50/40 border-rose-300'
                       }`}>
                         <div>
@@ -1254,7 +1251,7 @@ export default function RegisterModal({
                       </div>
 
                       {/* ID Card Copy */}
-                      <div className={`p-3.5 rounded-xl text-center flex flex-col items-center justify-between border-2 border-dashed transition ${
+                      <div className={`p-4 rounded-xl text-center flex flex-col items-center justify-between border-2 border-dashed transition ${
                         idCardPreview ? 'bg-emerald-50/60 border-emerald-400' : 'bg-rose-50/40 border-rose-300'
                       }`}>
                         <div>
@@ -1284,40 +1281,6 @@ export default function RegisterModal({
                         }`}>
                           <span>{idCardPreview ? '✓ แนบแล้ว (เปลี่ยนไฟล์)' : '+ แนบสำเนาบัตร (บังคับ)'}</span>
                           <input type="file" accept="image/*" className="hidden" onChange={(e) => { setErrorMessage(''); handleFileChange(e, setIdCardPreview, setIdCardDataUrl); }} />
-                        </label>
-                      </div>
-
-                      {/* House Registration */}
-                      <div className={`p-3.5 rounded-xl text-center flex flex-col items-center justify-between border-2 border-dashed transition ${
-                        houseRegPreview ? 'bg-emerald-50/60 border-emerald-400' : 'bg-rose-50/40 border-rose-300'
-                      }`}>
-                        <div>
-                          <p className="text-xs font-bold text-slate-800">
-                            สำเนาทะเบียนบ้าน <span className="text-rose-600">*</span>
-                          </p>
-                          <p className="text-[10px] text-slate-500 mb-2">(พร้อมเซ็นรับรองสำเนาถูกต้อง)</p>
-                        </div>
-
-                        {houseRegPreview ? (
-                          <div className="relative mb-2">
-                            <img src={houseRegPreview} alt="House Reg" className="w-24 h-16 object-cover rounded-md border border-emerald-400 shadow-sm" />
-                            <span className="absolute -top-1 -right-1 bg-emerald-500 text-white p-0.5 rounded-full">
-                              <Check className="w-3 h-3" />
-                            </span>
-                          </div>
-                        ) : (
-                          <div className="w-24 h-16 bg-white rounded-md border border-rose-200 flex items-center justify-center text-rose-400 mb-2">
-                            <Building className="w-6 h-6" />
-                          </div>
-                        )}
-
-                        <label className={`px-3 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer shadow-2xs transition ${
-                          houseRegPreview
-                            ? 'bg-white hover:bg-emerald-50 border border-emerald-400 text-emerald-800'
-                            : 'bg-sky-700 hover:bg-sky-800 text-white'
-                        }`}>
-                          <span>{houseRegPreview ? '✓ แนบแล้ว (เปลี่ยนไฟล์)' : '+ แนบทะเบียนบ้าน (บังคับ)'}</span>
-                          <input type="file" accept="image/*" className="hidden" onChange={(e) => { setErrorMessage(''); handleFileChange(e, setHouseRegPreview, setHouseRegDataUrl); }} />
                         </label>
                       </div>
                     </div>
