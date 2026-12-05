@@ -305,39 +305,26 @@ export default function HeroSection({
                     </div>
                   </form>
 
-                  {/* Demo Quick-Fill Buttons for Testing */}
-                  <div className="mt-5 pt-4 border-t border-slate-800">
-                    <p className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-2 text-center">
-                      คลิกเพื่อทดสอบเข้าสู่ระบบทันที:
-                    </p>
-                    <div className="grid grid-cols-2 gap-2 text-xs">
+                  {/* Owner Quick-Fill Button */}
+                  {demoAccounts[0] && (
+                    <div className="mt-5 pt-4 border-t border-slate-800">
+                      <p className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-2 text-center">
+                        เข้าสู่ระบบผู้ดูแลหลัก (เจ้าของแอป):
+                      </p>
                       <button
                         type="button"
                         onClick={() => handleQuickFill(demoAccounts[0])}
-                        className="p-2 rounded-lg bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700 text-left transition cursor-pointer"
+                        className="w-full p-2.5 rounded-lg bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700 text-left transition cursor-pointer flex items-center justify-between text-xs"
                         title="เข้าสู่ระบบ ผอ.โต๊ด (E26ECG)"
                       >
-                        <div className="flex items-center justify-between">
+                        <div>
                           <span className="font-mono font-bold text-amber-300">E26ECG</span>
-                          <span className="text-[10px] text-slate-400 font-mono">5532</span>
+                          <span className="text-[11px] text-slate-300 ml-2">ผอ.โต๊ด (เจ้าของแอป / แอดมิน)</span>
                         </div>
-                        <p className="text-[10px] text-slate-300 truncate">ผอ.โต๊ด (แอดมิน)</p>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleQuickFill(demoAccounts[1])}
-                        className="p-2 rounded-lg bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700 text-left transition cursor-pointer"
-                        title="เข้าสู่ระบบ แอดมินหลัก HS9ADM"
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="font-mono font-bold text-sky-300">HS9ADM</span>
-                          <span className="text-[10px] text-slate-400 font-mono">9999</span>
-                        </div>
-                        <p className="text-[10px] text-slate-300 truncate">แอดมินสมาคมฯ</p>
+                        <span className="text-[10px] text-slate-400 font-mono">PIN: 5532</span>
                       </button>
                     </div>
-                  </div>
+                  )}
                 </>
               ) : (
                 /* ================= LOGGED IN MEMBER CARD (MATCHING USER SPEC EXACTLY) ================= */

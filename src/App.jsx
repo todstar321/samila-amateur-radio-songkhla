@@ -120,82 +120,30 @@ export default function App() {
     }
   });
 
-  // Members list with role assignment & persistence
+  // Members list with role assignment & persistence (v2 clean slate — purged legacy test members)
   const [membersList, setMembersList] = useState(() => {
     try {
-      const savedMembers = localStorage.getItem('samila_members_list');
+      // Remove legacy cached test members from previous testing sessions
+      try { localStorage.removeItem('samila_members_list'); } catch {}
+      const savedMembers = localStorage.getItem('samila_members_list_v2');
       if (savedMembers) {
         const parsed = JSON.parse(savedMembers);
-        
-        // 1. Correct any legacy item where mem-01 had HS9ADM instead of E26ECG
-        let cleaned = parsed.map(saved => {
-          if (
-            saved.phone === '093-792-5665' || 
-            saved.citizenId === '1969900105532' || 
-            saved.deNetworkCode === 'DE 246' ||
-            (saved.id === 'mem-01' && (saved.callsign === 'HS9ADM' || saved.callsign === 'E26ECG'))
-          ) {
-            const mem01 = initialMembersList.find(im => im.id === 'mem-01') || initialMembersList[0];
-            return {
-              ...mem01,
-              ...saved,
-              id: 'mem-01',
-              callsign: 'E26ECG',
-              fullName: 'ว่าที่ ร.ต.ทีป์ชลิต ทองจันทร์ (ผอ.โต๊ด)',
-              nickname: 'ผอ.โต๊ด',
-              phone: '093-792-5665',
-              citizenId: '1969900105532',
-              last4Id: '5532',
-              memberId: '369113',
-              memberType: 'สมาชิกสามัญ 5 ปี',
-              deNetworkCode: 'DE 246',
-              district: 'หาดใหญ่',
-              birthDate: saved.birthDate || mem01.birthDate || '16/09/2530',
-              startDate: saved.startDate || mem01.startDate || '16-11-2569',
-              endDate: saved.endDate || mem01.endDate || '15-11-2574',
-              registeredAddress: saved.registeredAddress || mem01.registeredAddress || '66 ถนนเลียบคลองชลประทาน ต.ควนลัง อ.หาดใหญ่ จ.สงขลา 90110',
-              currentAddress: saved.currentAddress || mem01.currentAddress || '66 ถนนเลียบคลองชลประทาน ต.ควนลัง อ.หาดใหญ่ จ.สงขลา 90110',
-              postalCode: saved.postalCode || mem01.postalCode || '90110',
-              role: 'admin',
-              isSuperAdmin: true,
-              status: 'อนุมัติแล้ว',
-              memberStatus: 'ปกติ (Active)',
-              avatar: mem01.avatar
-            };
-          }
-
-          // For other members, match by callsign
-          const initial = initialMembersList.find(im => im.callsign === saved.callsign);
-          return initial ? { ...initial, ...saved } : saved;
-        });
-
-        // 2. Remove duplicate IDs or Callsigns if any exist
-        const seenIds = new Set();
-        const seenCallsigns = new Set();
-        cleaned = cleaned.filter(m => {
-          if (m.id && seenIds.has(m.id)) return false;
-          if (m.callsign && m.callsign !== '-' && seenCallsigns.has(m.callsign)) return false;
-          if (m.id) seenIds.add(m.id);
-          if (m.callsign && m.callsign !== '-') seenCallsigns.add(m.callsign);
-          return true;
-        });
-
-        // 3. Ensure all initial members (e.g. E26ECG, HS9ADM, HS9XYZ, etc.) are included
-        initialMembersList.forEach(im => {
-          if (!cleaned.some(m => m.id === im.id || (im.callsign !== '-' && m.callsign === im.callsign))) {
-            cleaned.push(im);
-          }
-        });
-
-        // 4. Ensure E26ECG (ว่าที่ ร.ต.ทีป์ชลิต ทองจันทร์ ผอ.โต๊ด) is at the top
-        cleaned.sort((a, b) => {
-          if (a.callsign === 'E26ECG') return -1;
-          if (b.callsign === 'E26ECG') return 1;
-          return 0;
-        });
-
-        localStorage.setItem('samila_members_list', JSON.stringify(cleaned));
-        return cleaned;
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const seenIds = new Set();
+          const cleaned = parsed.filter(m => {
+            const key = m.id || m.citizenId;
+            if (key && seenIds.has(key)) return false;
+            if (key) seenIds.add(key);
+            return true;
+          });
+          cleaned.sort((a, b) => {
+            if (a.callsign === 'E26ECG') return -1;
+            if (b.callsign === 'E26ECG') return 1;
+            return 0;
+          });
+          localStorage.setItem('samila_members_list_v2', JSON.stringify(cleaned));
+          return cleaned;
+        }
       }
       return initialMembersList;
     } catch {
@@ -287,27 +235,18 @@ export default function App() {
         });
       }).catch(() => {});
 
-      // 3. Sync Central Members List
+      // 3. Sync Central Members List (Authoritative Cloud Source of Truth so deletions & approvals sync across all devices)
       fetchCentralMembers().then(cloudMembers => {
         if (!isMounted || !Array.isArray(cloudMembers) || cloudMembers.length === 0) return;
-        setMembersList(prev => {
-          const map = new Map();
-          cloudMembers.forEach(m => {
-            const key = m.id || m.citizenId;
-            map.set(key, m);
-          });
-          prev.forEach(m => {
-            const key = m.id || m.citizenId;
-            if (!map.has(key)) {
-              map.set(key, m);
-            }
-          });
-          const merged = Array.from(map.values());
-          try {
-            localStorage.setItem('samila_members_list', JSON.stringify(merged));
-          } catch (e) {}
-          return merged;
+        const sortedCloud = [...cloudMembers].sort((a, b) => {
+          if (a.callsign === 'E26ECG') return -1;
+          if (b.callsign === 'E26ECG') return 1;
+          return 0;
         });
+        setMembersList(sortedCloud);
+        try {
+          localStorage.setItem('samila_members_list_v2', JSON.stringify(sortedCloud));
+        } catch (e) {}
 
         // Automatically update currentUser status if approved by admin on another device
         setCurrentUser(curr => {
@@ -494,7 +433,7 @@ export default function App() {
         return m;
       });
       try {
-        localStorage.setItem('samila_members_list', JSON.stringify(updated));
+        localStorage.setItem('samila_members_list_v2', JSON.stringify(updated));
       } catch (e) {}
       syncMembersToCentral(updated).catch(err => console.warn('[App] Sync profile error:', err));
       return updated;
@@ -657,7 +596,7 @@ export default function App() {
   const handleUpdateMembersList = (updated) => {
     setMembersList(updated);
     try {
-      localStorage.setItem('samila_members_list', JSON.stringify(updated));
+      localStorage.setItem('samila_members_list_v2', JSON.stringify(updated));
     } catch (e) {
       console.error(e);
     }

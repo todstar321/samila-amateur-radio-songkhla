@@ -180,37 +180,25 @@ export default function LoginModal({ isOpen, onClose, onLoginSuccess, onOpenRegi
             </button>
           </form>
 
-          {/* Quick Demo Login Buttons */}
-          <div className="mt-5 pt-4 border-t border-slate-100">
-            <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-2 text-center">
-              คลิกเพื่อทดสอบเข้าสู่ระบบทันที:
-            </p>
-            <div className="grid grid-cols-2 gap-2 text-xs">
+          {/* Quick Owner Admin Login Button */}
+          {demoAccounts[0] && (
+            <div className="mt-5 pt-4 border-t border-slate-100">
+              <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-2 text-center">
+                เข้าสู่ระบบผู้ดูแลหลัก (เจ้าของแอป):
+              </p>
               <button
                 type="button"
                 onClick={() => handleQuickLogin(demoAccounts[0])}
-                className="p-2 bg-amber-50/80 hover:bg-amber-100 border border-amber-200 rounded-xl text-left transition cursor-pointer"
+                className="w-full p-2.5 bg-amber-50/80 hover:bg-amber-100 border border-amber-200 rounded-xl text-left transition cursor-pointer flex items-center justify-between text-xs"
               >
-                <div className="flex items-center justify-between">
+                <div>
                   <span className="font-mono font-bold text-amber-800">E26ECG</span>
-                  <span className="text-[10px] text-slate-500 font-mono">5532</span>
+                  <span className="text-[11px] text-slate-700 ml-2 font-medium">ผอ.โต๊ด (เจ้าของแอป / แอดมิน)</span>
                 </div>
-                <p className="text-[10px] text-slate-700 truncate font-medium">ผอ.โต๊ด (แอดมิน)</p>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleQuickLogin(demoAccounts[1])}
-                className="p-2 bg-sky-50/80 hover:bg-sky-100 border border-sky-200 rounded-xl text-left transition cursor-pointer"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-mono font-bold text-sky-800">HS9ADM</span>
-                  <span className="text-[10px] text-slate-500 font-mono">9999</span>
-                </div>
-                <p className="text-[10px] text-slate-700 truncate font-medium">แอดมินสมาคมฯ</p>
+                <span className="text-[10px] text-slate-500 font-mono">5532</span>
               </button>
             </div>
-          </div>
+          )}
 
           {/* Link to Register */}
           <div className="mt-5 text-center text-xs text-slate-600">
