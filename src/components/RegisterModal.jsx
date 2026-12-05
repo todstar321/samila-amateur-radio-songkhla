@@ -270,6 +270,15 @@ export default function RegisterModal({
         setErrorMessage('กรุณาระบุที่อยู่ตามทะเบียนบ้าน');
         return;
       }
+    } else if (currentStep === 4) {
+      const missingDocs = [];
+      if (!photoPreview) missingDocs.push('รูปถ่ายหน้าตรง 1 นิ้ว');
+      if (!idCardPreview) missingDocs.push('สำเนาบัตรประชาชน');
+      if (!houseRegPreview) missingDocs.push('สำเนาทะเบียนบ้าน');
+      if (missingDocs.length > 0) {
+        setErrorMessage(`ไม่สามารถผ่านขั้นตอนนี้ได้ กรุณาแนบรูปเอกสารให้ครบทั้ง 3 รายการ (ยังขาด: ${missingDocs.join(', ')})`);
+        return;
+      }
     }
 
     if (currentStep < totalSteps) {
@@ -378,6 +387,16 @@ export default function RegisterModal({
       if (!sameAsCurrent && !registeredAddress.trim()) {
         setErrorMessage('กรุณาระบุที่อยู่ตามทะเบียนบ้าน');
         setCurrentStep(3);
+        return;
+      }
+
+      const missingDocs = [];
+      if (!photoPreview) missingDocs.push('รูปถ่ายหน้าตรง 1 นิ้ว');
+      if (!idCardPreview) missingDocs.push('สำเนาบัตรประชาชน');
+      if (!houseRegPreview) missingDocs.push('สำเนาทะเบียนบ้าน');
+      if (missingDocs.length > 0) {
+        setErrorMessage(`กรุณาแนบรูปเอกสารหลักฐานให้ครบทั้ง 3 รายการ (ยังขาด: ${missingDocs.join(', ')})`);
+        setCurrentStep(4);
         return;
       }
 
@@ -1086,10 +1105,13 @@ export default function RegisterModal({
               )}
 
               {/* ================= STEP 4: แนบเอกสารหลักฐาน ================= */}
-              {currentStep === 4 && (
+              {currentStep === 4 && (() => {
+                const attachedCount = (photoPreview ? 1 : 0) + (idCardPreview ? 1 : 0) + (houseRegPreview ? 1 : 0);
+                const allAttached = attachedCount === 3;
+                return (
                 <div className="space-y-4 animate-in fade-in duration-200">
                   <div className="p-4 bg-white rounded-2xl border border-slate-200 space-y-4 shadow-xs">
-                    <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
                       <div className="flex items-center gap-2">
                         <div className="w-7 h-7 rounded-lg bg-sky-700 text-white flex items-center justify-center font-bold text-xs shadow-xs">
                           4
@@ -1099,97 +1121,148 @@ export default function RegisterModal({
                             หัวข้อที่ 4: แนบเอกสารหลักฐาน (Document Attachments)
                           </h4>
                           <p className="text-[11px] text-slate-500">
-                            แนบรูปถ่ายหน้าตรง และสำเนาเอกสารรับรองถูกต้อง (อย่างละ 1 ฉบับ)
+                            แนบรูปถ่ายหน้าตรง และสำเนาเอกสารรับรองถูกต้อง (บังคับแนบครบทั้ง 3 รายการ)
                           </p>
                         </div>
                       </div>
-                      <span className="text-[10px] text-sky-700 bg-sky-50 px-2 py-0.5 rounded border border-sky-200">
-                        แนบได้ทันทีหรือภายหลัง
+                      <span className="text-[10.5px] font-bold text-rose-700 bg-rose-50 px-2.5 py-0.5 rounded-full border border-rose-300">
+                        * บังคับแนบครบทั้ง 3 รูป
+                      </span>
+                    </div>
+
+                    {/* Attachment Progress Banner */}
+                    <div className={`px-3.5 py-2.5 rounded-xl border text-xs flex items-center justify-between gap-2 ${
+                      allAttached
+                        ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                        : 'bg-amber-50 border-amber-300 text-amber-900'
+                    }`}>
+                      <span className="flex items-center gap-1.5 font-semibold">
+                        {allAttached ? (
+                          <>
+                            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                            <span>แนบเอกสารครบทั้ง 3/3 รายการแล้ว พร้อมดำเนินการต่อ</span>
+                          </>
+                        ) : (
+                          <>
+                            <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                            <span>กรุณาแนบรูปเอกสารให้ครบทั้ง 3 รายการจึงจะสามารถไปขั้นตอนถัดไปได้</span>
+                          </>
+                        )}
+                      </span>
+                      <span className={`font-mono font-bold px-2 py-0.5 rounded-md text-[11px] shrink-0 ${
+                        allAttached ? 'bg-emerald-200/80 text-emerald-900' : 'bg-amber-200/80 text-amber-900'
+                      }`}>
+                        {attachedCount}/3
                       </span>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       {/* Photo 1 Inch */}
-                      <div className="p-3.5 bg-slate-50 border border-dashed border-slate-300 rounded-xl text-center flex flex-col items-center justify-between">
+                      <div className={`p-3.5 rounded-xl text-center flex flex-col items-center justify-between border-2 border-dashed transition ${
+                        photoPreview ? 'bg-emerald-50/60 border-emerald-400' : 'bg-rose-50/40 border-rose-300'
+                      }`}>
                         <div>
-                          <p className="text-xs font-bold text-slate-800">รูปถ่ายหน้าตรง 1 นิ้ว</p>
+                          <p className="text-xs font-bold text-slate-800">
+                            รูปถ่ายหน้าตรง 1 นิ้ว <span className="text-rose-600">*</span>
+                          </p>
                           <p className="text-[10px] text-slate-500 mb-2">(ใช้ติดบัตรและหนังสือรับรอง)</p>
                         </div>
 
                         {photoPreview ? (
                           <div className="relative mb-2">
-                            <img src={photoPreview} alt="Member Photo" className="w-16 h-20 object-cover rounded-md border border-slate-300 shadow-sm" />
+                            <img src={photoPreview} alt="Member Photo" className="w-16 h-20 object-cover rounded-md border border-emerald-400 shadow-sm" />
                             <span className="absolute -top-1 -right-1 bg-emerald-500 text-white p-0.5 rounded-full">
                               <Check className="w-3 h-3" />
                             </span>
                           </div>
                         ) : (
-                          <div className="w-16 h-20 bg-slate-200 rounded-md border border-slate-300 flex items-center justify-center text-slate-400 mb-2">
+                          <div className="w-16 h-20 bg-white rounded-md border border-rose-200 flex items-center justify-center text-rose-400 mb-2">
                             <ImageIcon className="w-6 h-6" />
                           </div>
                         )}
 
-                        <label className="px-3 py-1.5 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg text-[11px] font-medium text-slate-700 cursor-pointer shadow-2xs">
-                          <span>{photoPreview ? 'เปลี่ยนรูป' : 'เลือกรูปถ่าย'}</span>
-                          <input type="file" accept="image/*" className="hidden" onChange={(e) => handleFileChange(e, setPhotoPreview, setPhotoDataUrl)} />
+                        <label className={`px-3 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer shadow-2xs transition ${
+                          photoPreview
+                            ? 'bg-white hover:bg-emerald-50 border border-emerald-400 text-emerald-800'
+                            : 'bg-sky-700 hover:bg-sky-800 text-white'
+                        }`}>
+                          <span>{photoPreview ? '✓ แนบแล้ว (เปลี่ยนรูป)' : '+ เลือกรูปถ่าย (บังคับ)'}</span>
+                          <input type="file" accept="image/*" className="hidden" onChange={(e) => { setErrorMessage(''); handleFileChange(e, setPhotoPreview, setPhotoDataUrl); }} />
                         </label>
                       </div>
 
                       {/* ID Card Copy */}
-                      <div className="p-3.5 bg-slate-50 border border-dashed border-slate-300 rounded-xl text-center flex flex-col items-center justify-between">
+                      <div className={`p-3.5 rounded-xl text-center flex flex-col items-center justify-between border-2 border-dashed transition ${
+                        idCardPreview ? 'bg-emerald-50/60 border-emerald-400' : 'bg-rose-50/40 border-rose-300'
+                      }`}>
                         <div>
-                          <p className="text-xs font-bold text-slate-800">สำเนาบัตรประชาชน</p>
+                          <p className="text-xs font-bold text-slate-800">
+                            สำเนาบัตรประชาชน <span className="text-rose-600">*</span>
+                          </p>
                           <p className="text-[10px] text-slate-500 mb-2">(พร้อมเซ็นรับรองสำเนาถูกต้อง)</p>
                         </div>
 
                         {idCardPreview ? (
                           <div className="relative mb-2">
-                            <img src={idCardPreview} alt="ID Card" className="w-24 h-16 object-cover rounded-md border border-slate-300 shadow-sm" />
+                            <img src={idCardPreview} alt="ID Card" className="w-24 h-16 object-cover rounded-md border border-emerald-400 shadow-sm" />
                             <span className="absolute -top-1 -right-1 bg-emerald-500 text-white p-0.5 rounded-full">
                               <Check className="w-3 h-3" />
                             </span>
                           </div>
                         ) : (
-                          <div className="w-24 h-16 bg-slate-200 rounded-md border border-slate-300 flex items-center justify-center text-slate-400 mb-2">
+                          <div className="w-24 h-16 bg-white rounded-md border border-rose-200 flex items-center justify-center text-rose-400 mb-2">
                             <CreditCard className="w-6 h-6" />
                           </div>
                         )}
 
-                        <label className="px-3 py-1.5 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg text-[11px] font-medium text-slate-700 cursor-pointer shadow-2xs">
-                          <span>{idCardPreview ? 'เปลี่ยนไฟล์' : 'แนบสำเนาบัตร'}</span>
-                          <input type="file" accept="image/*" className="hidden" onChange={(e) => handleFileChange(e, setIdCardPreview, setIdCardDataUrl)} />
+                        <label className={`px-3 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer shadow-2xs transition ${
+                          idCardPreview
+                            ? 'bg-white hover:bg-emerald-50 border border-emerald-400 text-emerald-800'
+                            : 'bg-sky-700 hover:bg-sky-800 text-white'
+                        }`}>
+                          <span>{idCardPreview ? '✓ แนบแล้ว (เปลี่ยนไฟล์)' : '+ แนบสำเนาบัตร (บังคับ)'}</span>
+                          <input type="file" accept="image/*" className="hidden" onChange={(e) => { setErrorMessage(''); handleFileChange(e, setIdCardPreview, setIdCardDataUrl); }} />
                         </label>
                       </div>
 
                       {/* House Registration */}
-                      <div className="p-3.5 bg-slate-50 border border-dashed border-slate-300 rounded-xl text-center flex flex-col items-center justify-between">
+                      <div className={`p-3.5 rounded-xl text-center flex flex-col items-center justify-between border-2 border-dashed transition ${
+                        houseRegPreview ? 'bg-emerald-50/60 border-emerald-400' : 'bg-rose-50/40 border-rose-300'
+                      }`}>
                         <div>
-                          <p className="text-xs font-bold text-slate-800">สำเนาทะเบียนบ้าน</p>
+                          <p className="text-xs font-bold text-slate-800">
+                            สำเนาทะเบียนบ้าน <span className="text-rose-600">*</span>
+                          </p>
                           <p className="text-[10px] text-slate-500 mb-2">(พร้อมเซ็นรับรองสำเนาถูกต้อง)</p>
                         </div>
 
                         {houseRegPreview ? (
                           <div className="relative mb-2">
-                            <img src={houseRegPreview} alt="House Reg" className="w-24 h-16 object-cover rounded-md border border-slate-300 shadow-sm" />
+                            <img src={houseRegPreview} alt="House Reg" className="w-24 h-16 object-cover rounded-md border border-emerald-400 shadow-sm" />
                             <span className="absolute -top-1 -right-1 bg-emerald-500 text-white p-0.5 rounded-full">
                               <Check className="w-3 h-3" />
                             </span>
                           </div>
                         ) : (
-                          <div className="w-24 h-16 bg-slate-200 rounded-md border border-slate-300 flex items-center justify-center text-slate-400 mb-2">
+                          <div className="w-24 h-16 bg-white rounded-md border border-rose-200 flex items-center justify-center text-rose-400 mb-2">
                             <Building className="w-6 h-6" />
                           </div>
                         )}
 
-                        <label className="px-3 py-1.5 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg text-[11px] font-medium text-slate-700 cursor-pointer shadow-2xs">
-                          <span>{houseRegPreview ? 'เปลี่ยนไฟล์' : 'แนบทะเบียนบ้าน'}</span>
-                          <input type="file" accept="image/*" className="hidden" onChange={(e) => handleFileChange(e, setHouseRegPreview, setHouseRegDataUrl)} />
+                        <label className={`px-3 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer shadow-2xs transition ${
+                          houseRegPreview
+                            ? 'bg-white hover:bg-emerald-50 border border-emerald-400 text-emerald-800'
+                            : 'bg-sky-700 hover:bg-sky-800 text-white'
+                        }`}>
+                          <span>{houseRegPreview ? '✓ แนบแล้ว (เปลี่ยนไฟล์)' : '+ แนบทะเบียนบ้าน (บังคับ)'}</span>
+                          <input type="file" accept="image/*" className="hidden" onChange={(e) => { setErrorMessage(''); handleFileChange(e, setHouseRegPreview, setHouseRegDataUrl); }} />
                         </label>
                       </div>
                     </div>
                   </div>
                 </div>
-              )}
+                );
+              })()}
 
               {/* ================= STEP 5: ประเภทสมาชิก & การชำระเงิน + ยืนยัน ================= */}
               {currentStep === 5 && (
