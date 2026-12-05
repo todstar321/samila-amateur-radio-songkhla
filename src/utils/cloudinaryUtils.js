@@ -104,14 +104,14 @@ export async function uploadToCloudinary(fileOrDataUrl, customSettings = null) {
 
     if (res.ok) {
       const data = await res.json();
-      return data.secure_url || data.url;
+      return data.secure_url || data.url || null;
     } else {
       console.warn('Cloudinary upload error:', await res.text());
-      return fileOrDataUrl;
+      return typeof fileOrDataUrl === 'string' ? fileOrDataUrl : null;
     }
   } catch (err) {
     console.warn('Cloudinary upload network error, using fallback:', err);
-    return fileOrDataUrl;
+    return typeof fileOrDataUrl === 'string' ? fileOrDataUrl : null;
   }
 }
 

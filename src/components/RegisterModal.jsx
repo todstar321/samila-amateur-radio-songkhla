@@ -149,28 +149,79 @@ export default function RegisterModal({
     setTimeout(() => setCopiedBank(false), 2500);
   };
 
+  // Compress oversized smartphone photos (> 1.5 MB) to max 1600px JPEG so Cloudinary (10MB limit) & Telegram never reject them
+  const prepareImageForUpload = (file) => {
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onerror = () => resolve({ dataUrl: null, uploadBlob: file });
+      reader.onload = (ev) => {
+        const rawDataUrl = ev.target?.result;
+        if (!rawDataUrl || typeof rawDataUrl !== 'string') {
+          resolve({ dataUrl: null, uploadBlob: file });
+          return;
+        }
+        // Only resize if it's an image and larger than 1.2 MB
+        if (!file.type?.startsWith('image/') || file.size <= 1.2 * 1024 * 1024) {
+          resolve({ dataUrl: rawDataUrl, uploadBlob: file });
+          return;
+        }
+        const img = new Image();
+        img.onerror = () => resolve({ dataUrl: rawDataUrl, uploadBlob: file });
+        img.onload = () => {
+          try {
+            const maxDim = 1600;
+            let w = img.width;
+            let h = img.height;
+            if (w > maxDim || h > maxDim) {
+              if (w > h) {
+                h = Math.round((h * maxDim) / w);
+                w = maxDim;
+              } else {
+                w = Math.round((w * maxDim) / h);
+                h = maxDim;
+              }
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, w, h);
+            ctx.drawImage(img, 0, 0, w, h);
+            const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.85);
+            canvas.toBlob((blob) => {
+              resolve({ dataUrl: compressedDataUrl, uploadBlob: blob || file });
+            }, 'image/jpeg', 0.85);
+          } catch {
+            resolve({ dataUrl: rawDataUrl, uploadBlob: file });
+          }
+        };
+        img.src = rawDataUrl;
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+
   // Handle Photo Upload with immediate base64 data preview and background Cloudinary upload
   const handleFileChange = async (e, setter, dataUrlSetter) => {
     const file = e.target.files?.[0];
-    if (file) {
-      // 1. Immediate Base64 Data URL for zero-CORS local rendering and instant Telegram sending
-      const reader = new FileReader();
-      reader.onload = (uploadEvent) => {
-        const result = uploadEvent.target.result;
-        setter(result);
-        if (dataUrlSetter) dataUrlSetter(result);
-      };
-      reader.readAsDataURL(file);
+    if (!file) return;
 
-      // 2. Background Cloudinary upload for central storage
-      try {
-        const cloudUrl = await uploadToCloudinary(file);
-        if (cloudUrl) {
-          setter(cloudUrl);
-        }
-      } catch (err) {
-        console.warn('[RegisterModal] Cloudinary upload error:', err);
+    // 1. Immediate Base64 Data URL (auto-resized if oversized) for zero-CORS local rendering & Telegram
+    const { dataUrl, uploadBlob } = await prepareImageForUpload(file);
+    if (dataUrl) {
+      setter(dataUrl);
+      if (dataUrlSetter) dataUrlSetter(dataUrl);
+    }
+
+    // 2. Background Cloudinary upload for central storage (only accept valid HTTPS URL strings!)
+    try {
+      const cloudUrl = await uploadToCloudinary(uploadBlob || file);
+      if (typeof cloudUrl === 'string' && cloudUrl.startsWith('http')) {
+        setter(cloudUrl);
       }
+    } catch (err) {
+      console.warn('[RegisterModal] Cloudinary upload error:', err);
     }
   };
 
@@ -426,26 +477,37 @@ export default function RegisterModal({
               ? 'ตลอดการดำเนินงาน'
               : `${String(nowDate.getDate()).padStart(2, '0')}-${String(nowDate.getMonth() + 1).padStart(2, '0')}-${startYearBe + 5}`;
 
-      // Allocate official 6-digit Member ID atomically from central cloud: [Type 1/2/3/5][Year 2-digit][Seq 001-999]
+      // Safely resolve each attachment to a valid string URL (Cloudinary HTTPS preferred, fallback to Data URL)
+      const resolveAttachmentUrl = async (previewVal, fallbackDataUrl) => {
+        const candidate = typeof previewVal === 'string' ? previewVal : (typeof fallbackDataUrl === 'string' ? fallbackDataUrl : null);
+        if (!candidate) return null;
+        if (candidate.startsWith('http')) return candidate;
+        if (candidate.startsWith('blob:') || candidate.startsWith('data:')) {
+          try {
+            const uploaded = await uploadToCloudinary(candidate);
+            if (typeof uploaded === 'string' && uploaded.startsWith('http')) {
+              return uploaded;
+            }
+          } catch (uploadErr) {
+            console.warn('[RegisterModal] Attachment upload fallback:', uploadErr);
+          }
+        }
+        return candidate;
+      };
+
+      const finalAvatar = await resolveAttachmentUrl(photoPreview, photoDataUrl);
+      const finalIdCard = await resolveAttachmentUrl(idCardPreview, idCardDataUrl);
+      const finalHouseReg = await resolveAttachmentUrl(houseRegPreview, houseRegDataUrl);
+      const finalSlip = slipPreview ? await resolveAttachmentUrl(slipPreview, slipDataUrl) : null;
+
+      // Allocate official 6-digit Member ID atomically from central cloud ONLY AFTER all attachments succeed
       const allocatedMemberId = await consumeMemberIdAsync(membershipType);
 
-      // Ensure attached files are Cloudinary URLs
-      let finalAvatar = photoPreview;
-      if (photoPreview && photoPreview.startsWith('blob:')) {
-        finalAvatar = (await uploadToCloudinary(photoPreview)) || photoPreview;
-      }
-      let finalIdCard = idCardPreview;
-      if (idCardPreview && idCardPreview.startsWith('blob:')) {
-        finalIdCard = (await uploadToCloudinary(idCardPreview)) || idCardPreview;
-      }
-      let finalHouseReg = houseRegPreview;
-      if (houseRegPreview && houseRegPreview.startsWith('blob:')) {
-        finalHouseReg = (await uploadToCloudinary(houseRegPreview)) || houseRegPreview;
-      }
-      let finalSlip = slipPreview;
-      if (slipPreview && slipPreview.startsWith('blob:')) {
-        finalSlip = (await uploadToCloudinary(slipPreview)) || slipPreview;
-      }
+      const safeDataUrl = (dataUrlVal, previewVal) => {
+        if (typeof dataUrlVal === 'string' && dataUrlVal.startsWith('data:')) return dataUrlVal;
+        if (typeof previewVal === 'string' && previewVal.startsWith('data:')) return previewVal;
+        return null;
+      };
 
       const newMemberRecord = {
         id: `mem-${Date.now()}`,
@@ -461,7 +523,7 @@ export default function RegisterModal({
         last4Id: cleanLast4,
         citizenIssueDate: citizenIssueDate.trim() || '10/05/2569',
         citizenExpiryDate: citizenExpiryDate.trim() || '09/05/2579',
-        birthDate: birthDate.trim() || `${birthDay.padStart(2, '0')}/${birthMonth.padStart(2, '0')}/${birthYearBe}`,
+        birthDate: birthDate.trim() || `${String(birthDay || '1').padStart(2, '0')}/${String(birthMonth || '1').padStart(2, '0')}/${birthYearBe}`,
         age: calculatedAge,
         gender: gender,
         maritalStatus: maritalStatus,
@@ -483,13 +545,13 @@ export default function RegisterModal({
         isSuperAdmin: false,
         status: 'รอตรวจสอบ',
         avatar: finalAvatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=300&q=80',
-        avatarDataUrl: photoDataUrl || (photoPreview && photoPreview.startsWith('data:') ? photoPreview : null),
+        avatarDataUrl: safeDataUrl(photoDataUrl, photoPreview),
         idCardSlip: finalIdCard,
-        idCardDataUrl: idCardDataUrl || (idCardPreview && idCardPreview.startsWith('data:') ? idCardPreview : null),
+        idCardDataUrl: safeDataUrl(idCardDataUrl, idCardPreview),
         houseSlip: finalHouseReg,
-        houseDataUrl: houseRegDataUrl || (houseRegPreview && houseRegPreview.startsWith('data:') ? houseRegPreview : null),
+        houseDataUrl: safeDataUrl(houseRegDataUrl, houseRegPreview),
         transferSlip: finalSlip,
-        slipDataUrl: slipDataUrl || (slipPreview && slipPreview.startsWith('data:') ? slipPreview : null),
+        slipDataUrl: safeDataUrl(slipDataUrl, slipPreview),
         registeredDate: `${nowDate.getDate()} ${thaiMonthsShort[nowDate.getMonth()]} ${currentYearBe}`,
         createdAt: nowDate.toISOString(),
         expiryAlert: 'ปกติ'
@@ -509,7 +571,7 @@ export default function RegisterModal({
       });
     } catch (err) {
       console.error('[RegisterModal] Submit error:', err);
-      setErrorMessage('เกิดข้อผิดพลาดในการส่งใบสมัคร โปรดลองใหม่อีกครั้ง');
+      setErrorMessage(`เกิดข้อผิดพลาดในการส่งใบสมัคร (${err?.message || 'โปรดลองใหม่อีกครั้ง'})`);
     } finally {
       setIsSubmitting(false);
     }
