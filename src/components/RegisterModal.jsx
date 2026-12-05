@@ -28,7 +28,7 @@ import {
 import AssociationLogo from './AssociationLogo';
 import DeveloperCredit from './DeveloperCredit';
 import BuddhistDatePicker from './BuddhistDatePicker';
-import { consumeMemberId } from '../utils/sequenceNumberUtils';
+import { consumeMemberIdAsync, peekNextMemberId } from '../utils/sequenceNumberUtils';
 import { sendNewApplicationToTelegram } from '../utils/telegramNotifyUtils';
 import { uploadToCloudinary } from '../utils/cloudinaryUtils';
 import { saveNewMemberToCentral } from '../utils/memberSyncUtils';
@@ -106,14 +106,15 @@ export default function RegisterModal({
   const calculatedAge = Math.max(1, currentYearBe - parseInt(birthYearBe || currentYearBe));
 
   // Payment Calculation (ไม่มีค่าธรรมเนียมแรกเข้า 100 บาท ตามระเบียบสมาคม)
+  // รหัสหลักที่ 1 ของรหัสสมาชิก 6 หลัก: 1=กิตติมศักดิ์, 2=สามัญตลอดชีพ, 3=สามัญราย 5 ปี, (4=วิสามัญ ยกเลิกแล้ว), 5=องค์กรวิทยุสมัครเล่น
   const membershipPrices = {
-    '1': { name: 'กิตติมศักดิ์', fee: 0, text: 'ไม่ต้องชำระค่าใด ๆ' },
-    '2': { name: 'สามัญตลอดชีพ', fee: 2500, text: 'ชำระค่าบำรุงครั้งเดียว 2,500 บาท' },
-    '3': { name: 'สามัญ 5 ปี', fee: 500, text: 'ชำระค่าบำรุงครั้งละ 500 บาท (อายุ 5 ปี)' },
-    '4': { name: 'รูปแบบขององค์กรวิทยุสมัครเล่น', fee: 0, text: 'ไม่ต้องชำระค่าบำรุง' },
+    '1': { code: '1', name: 'กิตติมศักดิ์', fee: 0, text: 'ไม่ต้องชำระค่าใด ๆ' },
+    '2': { code: '2', name: 'สามัญตลอดชีพ', fee: 2500, text: 'ชำระค่าบำรุงครั้งเดียว 2,500 บาท' },
+    '3': { code: '3', name: 'สามัญราย 5 ปี', fee: 500, text: 'ชำระค่าบำรุงครั้งละ 500 บาท (อายุ 5 ปี)' },
+    '5': { code: '5', name: 'รูปแบบขององค์กรวิทยุสมัครเล่น', fee: 0, text: 'ไม่ต้องชำระค่าบำรุง' },
   };
 
-  const selectedTier = membershipPrices[membershipType];
+  const selectedTier = membershipPrices[membershipType] || membershipPrices['3'];
   const totalAmount = selectedTier.fee;
 
   // Step Definitions
@@ -393,10 +394,21 @@ export default function RegisterModal({
       const finalRegisteredAddr = sameAsCurrent ? currentAddress.trim() : (registeredAddress.trim() || currentAddress.trim());
 
       // Calculate dates
+      const nowDate = new Date();
+      const thaiMonthsShort = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
       const startYearBe = currentYearBe;
-      const endYearBe = membershipType === '2' ? 'ตลอดชีพ' : `${startYearBe + 5}`;
-      const startStr = `${birthDay.padStart(2, '0')}-${birthMonth.padStart(2, '0')}-${startYearBe}`;
-      const endStr = membershipType === '2' ? 'ตลอดชีพ' : `${birthDay.padStart(2, '0')}-${birthMonth.padStart(2, '0')}-${endYearBe}`;
+      const startStr = `${String(nowDate.getDate()).padStart(2, '0')}-${String(nowDate.getMonth() + 1).padStart(2, '0')}-${startYearBe}`;
+      const endStr =
+        membershipType === '2'
+          ? 'ตลอดชีพ'
+          : membershipType === '1'
+            ? 'กิตติมศักดิ์'
+            : membershipType === '5'
+              ? 'ตลอดการดำเนินงาน'
+              : `${String(nowDate.getDate()).padStart(2, '0')}-${String(nowDate.getMonth() + 1).padStart(2, '0')}-${startYearBe + 5}`;
+
+      // Allocate official 6-digit Member ID atomically from central cloud: [Type 1/2/3/5][Year 2-digit][Seq 001-999]
+      const allocatedMemberId = await consumeMemberIdAsync(membershipType);
 
       // Ensure attached files are Cloudinary URLs
       let finalAvatar = photoPreview;
@@ -438,8 +450,8 @@ export default function RegisterModal({
         phone: phone.trim(),
         email: email.trim(),
         lineId: lineId.trim(),
-        memberId: consumeMemberId(),
-        memberType: selectedTier.name === 'สามัญ 5 ปี' ? 'สมาชิกสามัญ 5 ปี' : selectedTier.name,
+        memberId: allocatedMemberId,
+        memberType: (selectedTier.name === 'สามัญราย 5 ปี' || selectedTier.name === 'สามัญ 5 ปี') ? 'สมาชิกสามัญ 5 ปี' : selectedTier.name,
         membershipTierKey: membershipType,
         startDate: startStr,
         endDate: endStr,
@@ -459,7 +471,8 @@ export default function RegisterModal({
         houseDataUrl: houseRegDataUrl || (houseRegPreview && houseRegPreview.startsWith('data:') ? houseRegPreview : null),
         transferSlip: finalSlip,
         slipDataUrl: slipDataUrl || (slipPreview && slipPreview.startsWith('data:') ? slipPreview : null),
-        registeredDate: `${new Date().getDate()} พ.ย. ${currentYearBe}`,
+        registeredDate: `${nowDate.getDate()} ${thaiMonthsShort[nowDate.getMonth()]} ${currentYearBe}`,
+        createdAt: nowDate.toISOString(),
         expiryAlert: 'ปกติ'
       };
 
@@ -1218,11 +1231,22 @@ export default function RegisterModal({
                               onChange={() => setMembershipType(key)}
                               className="text-sky-600 focus:ring-sky-500"
                             />
-                            <span>{item.name}</span>
+                            <span className="inline-flex items-center gap-1.5">
+                              <span className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-900 font-mono text-[10.5px] font-bold border border-sky-300">
+                                รหัสขึ้นต้น {item.code}
+                              </span>
+                              <span>{item.name}</span>
+                            </span>
                           </div>
                           <span className="text-[11px] text-slate-600 font-normal">{item.text}</span>
                         </label>
                       ))}
+                      <div className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between text-[11px] text-slate-600">
+                        <span>รหัสสมาชิก 6 หลักที่จะได้รับโดยประมาณ:</span>
+                        <strong className="font-mono text-sky-800 text-xs font-extrabold">
+                          #{peekNextMemberId(membershipType)}
+                        </strong>
+                      </div>
                     </div>
 
                     {/* Bank Transfer Box */}

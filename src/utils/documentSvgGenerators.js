@@ -132,8 +132,8 @@ function getMemberTierKey(member) {
   const rawKey = String(member.membershipTierKey || member.tierKey || '').trim().toLowerCase();
   if (rawKey === '1' || rawKey === 'honorary' || rawKey.includes('กิตติมศักดิ์')) return 'honorary';
   if (rawKey === '2' || rawKey === 'lifetime' || rawKey.includes('ตลอดชีพ')) return 'lifetime';
-  if (rawKey === '3' || rawKey === 'fiveyear' || rawKey === '5year' || rawKey.includes('5') || rawKey.includes('สามัญ')) return 'fiveYear';
-  if (rawKey === '4' || rawKey === 'radioorg' || rawKey === 'org' || rawKey.includes('องค์กร')) return 'radioOrg';
+  if (rawKey === '3' || rawKey === 'fiveyear' || rawKey === '5year' || rawKey.includes('สามัญ')) return 'fiveYear';
+  if (rawKey === '5' || rawKey === '4' || rawKey === 'radioorg' || rawKey === 'org' || rawKey.includes('องค์กร')) return 'radioOrg';
 
   const mType = String(member.memberType || '').toLowerCase();
   if (mType.includes('ตลอดชีพ')) return 'lifetime';
@@ -232,7 +232,7 @@ export function generateApplicationFormSvg(member, settings = {}) {
   const parsedAddr = parseAddressAndPostalCode(m.currentAddress || m.registeredAddress || '66 ถนนเลียบคลองชลประทาน ต.ควนลัง อ.หาดใหญ่ จ.สงขลา 90110', m.postalCode);
   const cleanAddr = parsedAddr.addressLine1 || parsedAddr.cleanAddress;
   const postalDigits = String(parsedAddr.postalDigits || m.postalCode || '90110').replace(/\D/g, '').padEnd(5, ' ').slice(0, 5).split('');
-  const memIdDigits = String(m.memberId || '30007').replace(/\D/g, '').padEnd(8, ' ').slice(0, 8).split('');
+  const memIdDigits = String(m.memberId || '369115').replace(/\D/g, '').padEnd(8, ' ').slice(0, 8).split('');
 
   const birthParts = parseThaiDateParts(m.birthDate || '16/09/2530');
   const issueParts = parseThaiDateParts(m.citizenIssueDate || '10/05/2569');
@@ -875,7 +875,7 @@ export function generateAvatarBadgeSvg(member) {
   const m = member || {};
   const fullName = m.fullName || 'ว่าที่ ร.ต.ทีป์ชลิต ทองจันทร์';
   const callsign = (m.callsign && m.callsign !== '-') ? m.callsign : (m.callsignType === 'has' ? 'มีนามเรียกขาน' : 'ขอรับใหม่');
-  const memberId = m.memberId || '30007';
+  const memberId = m.memberId || '369115';
   const avatar = m.avatar && m.avatar.startsWith('data:') ? m.avatar : '';
   const dateStr = m.registeredDate || '23 พ.ย. 2569';
 

@@ -12,7 +12,7 @@ import SequenceSettingsModal from './SequenceSettingsModal';
 import AdminPinConfirmModal from './AdminPinConfirmModal';
 import TelegramSettingsModal from './TelegramSettingsModal';
 import CloudinaryStorageManager from './CloudinaryStorageManager';
-import { getMemberSequenceConfig } from '../utils/sequenceNumberUtils';
+import { getMemberSequenceConfig, peekNextMemberId } from '../utils/sequenceNumberUtils';
 import { sendApprovalDocumentsToTelegram, getTelegramSettings } from '../utils/telegramNotifyUtils';
 import { 
   LayoutDashboard, 
@@ -1304,12 +1304,12 @@ export default function AdminDashboard({
                     type="button"
                     onClick={() => setIsSequenceModalOpen(true)}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-300 rounded-lg text-xs font-bold shadow-2xs transition cursor-pointer shrink-0 whitespace-nowrap"
-                    title="ตั้งค่ารันเลขสมาชิกเริ่มต้น (เช่น 30,001) และตั้งค่าตัดเล่มใบเสร็จอัตโนมัติ"
+                    title="ตั้งค่าระบบรันรหัสสมาชิก 6 หลัก (เช่น 369115) และตั้งค่าตัดเล่มใบเสร็จอัตโนมัติ"
                   >
                     <Sliders className="w-3.5 h-3.5 text-sky-600" />
                     <span>ตั้งค่าเลขรัน</span>
                     <span className="font-mono bg-sky-200 text-sky-900 px-1.5 py-0.2 rounded text-[10px]">
-                      #{memberSeqConfig.currentNumber}
+                      #{peekNextMemberId('3', memberSeqConfig)}
                     </span>
                   </button>
                 </div>
@@ -3386,9 +3386,19 @@ function AdminEditMemberModal({ member, onClose, onSave }) {
               <input type="text" name="callsign" value={formData.callsign} onChange={handleChange} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 font-mono font-bold" />
             </div>
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">รหัสสมาชิก (Member ID)</label>
-              <input type="text" name="memberId" value={formData.memberId} onChange={handleChange} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 font-mono font-bold" />
+              <label className="block font-semibold text-slate-700 mb-1">รหัสสมาชิก 6 หลัก (Member ID)</label>
+              <input type="text" name="memberId" value={formData.memberId} onChange={handleChange} placeholder="เช่น 369115" className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 font-mono font-bold" />
             </div>
+          </div>
+
+          <div>
+            <label className="block font-semibold text-slate-700 mb-1">ประเภทสมาชิก (รหัสหลักที่ 1: 1=กิตติมศักดิ์, 2=ตลอดชีพ, 3=สามัญ 5 ปี, 5=องค์กรฯ)</label>
+            <select name="memberType" value={formData.memberType} onChange={handleChange} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 font-medium">
+              <option value="สมาชิกกิตติมศักดิ์">1. สมาชิกกิตติมศักดิ์ (รหัสขึ้นต้น 1)</option>
+              <option value="สมาชิกตลอดชีพ">2. สมาชิกสามัญตลอดชีพ (รหัสขึ้นต้น 2)</option>
+              <option value="สมาชิกสามัญ 5 ปี">3. สมาชิกสามัญราย 5 ปี (รหัสขึ้นต้น 3)</option>
+              <option value="รูปแบบขององค์กรวิทยุสมัครเล่น">5. รูปแบบขององค์กรวิทยุสมัครเล่น (รหัสขึ้นต้น 5)</option>
+            </select>
           </div>
 
           <div className="grid grid-cols-2 gap-3">

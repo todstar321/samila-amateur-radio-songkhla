@@ -1588,6 +1588,8 @@ export default function ReceiptManager({
       <SequenceSettingsModal
         isOpen={isSequenceModalOpen}
         onClose={() => setIsSequenceModalOpen(false)}
+        membersList={membersList}
+        currentUser={currentUser}
         onSaveSuccess={() => {
           const info = getCurrentReceiptInfo();
           setReceiptSeqInfo(info);

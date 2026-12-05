@@ -34,6 +34,7 @@ import {
 import { fetchCentralMembers, saveNewMemberToCentral, syncMembersToCentral } from './utils/memberSyncUtils';
 import { fetchCentralLayoutSettings } from './utils/layoutSyncUtils';
 import { fetchCentralSettings, syncSettingsToCentral } from './utils/settingsSyncUtils';
+import { fetchCentralSequenceConfig } from './utils/sequenceNumberUtils';
 import { CheckCircle, Sliders, Edit3, Clock, AlertTriangle } from 'lucide-react';
 
 export default function App() {
@@ -247,8 +248,9 @@ export default function App() {
     let isMounted = true;
 
     const syncCloud = () => {
-      // 1. Sync Document Studio layout coordinates
+      // 1. Sync Document Studio layout coordinates & Member/Receipt Sequence Config
       fetchCentralLayoutSettings().catch(() => {});
+      fetchCentralSequenceConfig().catch(() => {});
 
       // 2. Sync App Settings (Custom Logo, Themes, Hero Background, President details, etc.)
       fetchCentralSettings().then(cloudSettings => {

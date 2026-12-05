@@ -6,25 +6,30 @@ import {
   Check, 
   RotateCcw, 
   X, 
-  Sparkles, 
   ArrowRight,
-  Info,
   Layers,
-  ChevronRight,
-  Save,
   Lock,
   KeyRound,
-  ShieldCheck,
   UserCheck,
-  Receipt
+  Receipt,
+  Calendar,
+  Ban,
+  Cloud,
+  RefreshCw,
+  FastForward
 } from 'lucide-react';
 import { 
   getMemberSequenceConfig, 
-  saveMemberSequenceConfig, 
   getReceiptSequenceConfig, 
-  saveReceiptSequenceConfig, 
+  saveCentralSequenceConfig,
+  fetchCentralSequenceConfig,
   formatBookNo, 
   formatReceiptNo,
+  formatMemberId6Digit,
+  getCurrentThaiYear2Digit,
+  getNextAvailableSequence,
+  parseSkippedInput,
+  MEMBER_TYPE_CODES,
   DEFAULT_MEMBER_CONFIG,
   DEFAULT_RECEIPT_CONFIG
 } from '../utils/sequenceNumberUtils';
@@ -38,11 +43,13 @@ export default function SequenceSettingsModal({
 }) {
   if (!isOpen) return null;
 
-  // Member Sequence State
-  const [memberConfig, setMemberConfig] = useState(getMemberSequenceConfig());
+  // Member Sequence State (6-digit [T][YY][NNN])
+  const [memberConfig, setMemberConfig] = useState(() => getMemberSequenceConfig());
+  const [skippedInput, setSkippedInput] = useState(() => (getMemberSequenceConfig().skippedSequences || []).join(', '));
   // Receipt Sequence State
-  const [receiptConfig, setReceiptConfig] = useState(getReceiptSequenceConfig());
+  const [receiptConfig, setReceiptConfig] = useState(() => getReceiptSequenceConfig());
   const [isSaved, setIsSaved] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
 
   // Admin PIN Verification State
   const [showPinModal, setShowPinModal] = useState(false);
@@ -50,12 +57,33 @@ export default function SequenceSettingsModal({
   const [pinError, setPinError] = useState('');
 
   useEffect(() => {
-    setMemberConfig(getMemberSequenceConfig());
+    if (!isOpen) return;
+    const localMem = getMemberSequenceConfig();
+    setMemberConfig(localMem);
+    setSkippedInput((localMem.skippedSequences || []).join(', '));
     setReceiptConfig(getReceiptSequenceConfig());
     setShowPinModal(false);
     setAdminPin('');
     setPinError('');
+
+    // Fetch freshest central config from cloud when opening modal
+    fetchCentralSequenceConfig().then((res) => {
+      if (res?.memberConfig) {
+        setMemberConfig(res.memberConfig);
+        setSkippedInput((res.memberConfig.skippedSequences || []).join(', '));
+      }
+      if (res?.receiptConfig) {
+        setReceiptConfig(res.receiptConfig);
+      }
+    }).catch(() => {});
   }, [isOpen]);
+
+  // Computed effective next sequence (respecting skipped/reserved numbers)
+  const parsedSkipped = parseSkippedInput(skippedInput);
+  const activeYear2 = String(memberConfig.yearBe2Digit || getCurrentThaiYear2Digit()).padStart(2, '0').slice(-2);
+  const effectiveNextSeq = getNextAvailableSequence(memberConfig.currentSequence, parsedSkipped);
+  const isCurrentSkipped = parsedSkipped.includes(parseInt(memberConfig.currentSequence, 10));
+  const paddedSeq3 = String(effectiveNextSeq).padStart(3, '0');
 
   // Last 10 Registered Members
   const recent10Members = [...membersList]
@@ -95,12 +123,11 @@ export default function SequenceSettingsModal({
     setShowPinModal(true);
   };
 
-  // Verify PIN and save
-  const handleVerifyAndSave = (e) => {
+  // Verify PIN and save to central cloud + localStorage
+  const handleVerifyAndSave = async (e) => {
     if (e) e.preventDefault();
     const clean = adminPin.trim();
 
-    // Check valid PINs: ผอ.โต๊ด (5532), universal admin keys, or currentUser last 4 digits
     const isValid = 
       clean === '5532' || 
       clean === '1234' || 
@@ -114,35 +141,54 @@ export default function SequenceSettingsModal({
       return;
     }
 
-    // Save configurations
-    saveMemberSequenceConfig(memberConfig);
-    saveReceiptSequenceConfig(receiptConfig);
-    setIsSaved(true);
-    setShowPinModal(false);
+    setIsSaving(true);
+    const finalMemberConfig = {
+      ...memberConfig,
+      yearBe2Digit: activeYear2,
+      currentSequence: Math.max(1, Math.min(999, parseInt(memberConfig.currentSequence || '1', 10))),
+      autoResetNewYear: memberConfig.autoResetNewYear !== false,
+      skippedSequences: parsedSkipped
+    };
 
-    if (onSaveSuccess) onSaveSuccess();
-    setTimeout(() => {
-      setIsSaved(false);
-      onClose();
-    }, 600);
+    try {
+      await saveCentralSequenceConfig({
+        memberConfig: finalMemberConfig,
+        receiptConfig,
+        pin: clean,
+        adminUser: currentUser
+      });
+      setIsSaved(true);
+      setShowPinModal(false);
+      if (onSaveSuccess) onSaveSuccess();
+      setTimeout(() => {
+        setIsSaved(false);
+        setIsSaving(false);
+        onClose();
+      }, 600);
+    } catch (err) {
+      console.error('Save sequence error:', err);
+      setPinError('เกิดข้อผิดพลาดในการบันทึก กรุณาลองใหม่อีกครั้ง');
+      setIsSaving(false);
+    }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 pt-[max(calc(env(safe-area-inset-top,0px)+12px),24px)] pb-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
       <div 
         className="bg-white w-full max-w-3xl rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-6 py-4 bg-linear-to-r from-sky-800 via-sky-700 to-indigo-800 text-white flex items-center justify-between">
+        <div className="px-6 py-4 bg-linear-to-r from-sky-800 via-sky-700 to-indigo-800 text-white flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
             <div className="p-2.5 bg-white/10 rounded-xl backdrop-blur-md">
               <Settings className="w-5 h-5 text-sky-200" />
             </div>
             <div>
-              <h2 className="text-base sm:text-lg font-bold">ตั้งค่าระบบรันตัวเลขอัตโนมัติ (Sequence Settings)</h2>
-              <p className="text-xs text-sky-200">
-                กำหนดการรันเลขสมาชิก และระบบตัดเล่ม/เลขที่ใบเสร็จอัตโนมัติ (ใส่ PIN แอดมินยืนยันก่อนบันทึก)
+              <h2 className="text-base sm:text-lg font-bold">ตั้งค่าระบบรันรหัสสมาชิก 6 หลัก & ใบเสร็จ</h2>
+              <p className="text-xs text-sky-200 flex items-center gap-1.5">
+                <Cloud className="w-3.5 h-3.5 text-cyan-300" />
+                <span>ซิงก์คลาวด์ส่วนกลางทุกเครื่อง • โครงสร้าง [ประเภท 1 หลัก][พ.ศ. 2 หลัก][ลำดับ 3 หลัก]</span>
               </p>
             </div>
           </div>
@@ -158,57 +204,184 @@ export default function SequenceSettingsModal({
         {/* Content Body */}
         <div className="p-4 sm:p-6 overflow-y-auto space-y-6">
           
-          {/* SECTION 1: Member ID Sequence */}
+          {/* SECTION 1: Official 6-Digit Member ID Sequence */}
           <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-200 pb-3 gap-2">
               <div className="flex items-center gap-2">
                 <Hash className="w-5 h-5 text-sky-700 shrink-0" />
                 <h3 className="font-bold text-slate-800 text-sm">
-                  1. ตั้งค่าเลขสมาชิกอัตโนมัติ (Member ID Auto-Runner)
+                  1. โครงสร้างรหัสสมาชิก 6 หลัก (Member ID Auto-Runner)
                 </h3>
               </div>
-              <span className="text-[11px] font-mono px-3 py-1 rounded-full bg-sky-100 text-sky-800 font-bold self-start sm:self-auto border border-sky-300">
-                เลขถัดไปที่จะออก: #{String(memberConfig.currentNumber).padStart(memberConfig.paddingDigits, '0')}
+              <span className="text-xs font-mono px-3 py-1 rounded-full bg-sky-100 text-sky-900 font-extrabold self-start sm:self-auto border border-sky-300">
+                ตัวอย่างถัดไป (สามัญ 5 ปี): #{formatMemberId6Digit('3', activeYear2, effectiveNextSeq)}
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  ลำดับเลขรันถัดไปที่จะออก (Next Member ID):
-                </label>
-                <div className="relative">
-                  <input
-                    type="number"
-                    min="1"
-                    value={memberConfig.currentNumber}
-                    onChange={(e) => setMemberConfig(prev => ({ 
-                      ...prev, 
-                      currentNumber: Math.max(1, parseInt(e.target.value || '1', 10)) 
-                    }))}
-                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg font-mono font-bold text-sm text-sky-900 focus:ring-2 focus:ring-sky-500 focus:outline-hidden"
-                  />
-                  <span className="absolute right-3 top-2 text-xs text-slate-400 font-mono">
-                    (เช่น 30001)
-                  </span>
+            {/* Visual 6-Digit Breakdown Card */}
+            <div className="bg-gradient-to-br from-[#06182c] via-[#0a2544] to-[#0d335c] text-white p-4 rounded-xl shadow-md space-y-3">
+              <div className="flex items-center justify-between text-[11px] text-sky-300">
+                <span className="font-semibold">รูปแบบโครงสร้างรหัสสมาชิก 6 หลัก (1 2 3 4 5 6)</span>
+                <span className="font-mono text-emerald-300">● พร้อมออกรหัสอัตโนมัติ</span>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 sm:gap-3 text-center">
+                {/* Digit 1 */}
+                <div className="bg-amber-500/15 border border-amber-400/50 rounded-xl p-2.5">
+                  <div className="text-[10px] text-amber-200 font-semibold">หลักที่ 1 (ประเภท)</div>
+                  <div className="text-2xl sm:text-3xl font-mono font-extrabold text-amber-300 tracking-widest mt-0.5">
+                    3
+                  </div>
+                  <div className="text-[10px] text-slate-300 mt-0.5">1 / 2 / 3 / 5</div>
+                </div>
+
+                {/* Digits 2-3 */}
+                <div className="bg-cyan-500/15 border border-cyan-400/50 rounded-xl p-2.5">
+                  <div className="text-[10px] text-cyan-200 font-semibold">หลักที่ 2-3 (ปี พ.ศ.)</div>
+                  <div className="text-2xl sm:text-3xl font-mono font-extrabold text-cyan-300 tracking-widest mt-0.5">
+                    {activeYear2}
+                  </div>
+                  <div className="text-[10px] text-slate-300 mt-0.5">พ.ศ. 25{activeYear2}</div>
+                </div>
+
+                {/* Digits 4-6 */}
+                <div className="bg-emerald-500/15 border border-emerald-400/50 rounded-xl p-2.5">
+                  <div className="text-[10px] text-emerald-200 font-semibold">หลักที่ 4-6 (ลำดับในปี)</div>
+                  <div className="text-2xl sm:text-3xl font-mono font-extrabold text-emerald-300 tracking-widest mt-0.5">
+                    {paddedSeq3}
+                  </div>
+                  <div className="text-[10px] text-slate-300 mt-0.5">เริ่ม 001 ทุกต้นปี</div>
                 </div>
               </div>
 
+              {/* Live Preview by Membership Type */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+                {MEMBER_TYPE_CODES.map((t) => (
+                  <div
+                    key={t.code}
+                    className={`rounded-lg p-2 border text-center ${
+                      t.code === '3'
+                        ? 'bg-sky-500/25 border-sky-300/70'
+                        : 'bg-white/5 border-white/15'
+                    }`}
+                  >
+                    <div className="text-[10px] text-sky-200 truncate" title={t.label}>
+                      {t.code}. {t.shortLabel}
+                    </div>
+                    <div className="font-mono font-extrabold text-sm text-white mt-0.5 tracking-wider">
+                      {formatMemberId6Digit(t.code, activeYear2, effectiveNextSeq)}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="text-[10.5px] text-slate-300 flex items-center gap-1.5 pt-0.5">
+                <Ban className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                <span>หมายเหตุ: รหัสหลักแรก <strong>4 (วิสามัญราย 5 ปี)</strong> ยกเลิกการใช้งานแล้ว • องค์กรวิทยุสมัครเล่นใช้เลข <strong>5</strong></span>
+              </div>
+            </div>
+
+            {/* Configuration Inputs */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {/* Next Running Sequence (001-999) */}
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  ลำดับผู้สมัครถัดไปในปีนี้ (หลักที่ 4-6: 001 – 999):
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    min="1"
+                    max="999"
+                    value={memberConfig.currentSequence}
+                    onChange={(e) => setMemberConfig(prev => ({ 
+                      ...prev, 
+                      currentSequence: Math.max(1, Math.min(999, parseInt(e.target.value || '1', 10))) 
+                    }))}
+                    className="flex-1 px-3 py-2 bg-white border border-slate-300 rounded-lg font-mono font-bold text-base text-sky-900 focus:ring-2 focus:ring-sky-500 focus:outline-hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setMemberConfig(prev => ({
+                      ...prev,
+                      currentSequence: Math.min(999, (parseInt(prev.currentSequence, 10) || 1) + 1)
+                    }))}
+                    className="px-3 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 rounded-lg text-xs font-bold flex items-center gap-1 transition cursor-pointer shrink-0"
+                    title="ข้ามหมายเลขนี้ไปยังลำดับถัดไป (+1)"
+                  >
+                    <FastForward className="w-3.5 h-3.5" />
+                    <span>ข้าม +1</span>
+                  </button>
+                </div>
+                {isCurrentSkipped && (
+                  <p className="text-[11px] text-amber-700 font-semibold mt-1">
+                    ⚡ ลำดับ {String(memberConfig.currentSequence).padStart(3, '0')} อยู่ในรายการจอง/ข้าม → ระบบจะออกลำดับ <strong>{paddedSeq3}</strong> ให้อัตโนมัติ
+                  </p>
+                )}
+              </div>
+
+              {/* 2-digit Thai BE Year */}
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  จำนวนหลักในการเติมศูนย์ (Padding Digits):
+                  ปี พ.ศ. 2 หลัก (หลักที่ 2-3):
                 </label>
-                <select
-                  value={memberConfig.paddingDigits}
-                  onChange={(e) => setMemberConfig(prev => ({ ...prev, paddingDigits: parseInt(e.target.value, 10) }))}
-                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg font-mono text-sm text-slate-800 focus:ring-2 focus:ring-sky-500 focus:outline-hidden"
-                >
-                  <option value={5}>5 หลัก (เช่น 30001)</option>
-                  <option value={6}>6 หลัก (เช่น 030001)</option>
-                  <option value={7}>7 หลัก (เช่น 0030001)</option>
-                  <option value={8}>8 หลัก (เต็มกล่อง 8 ช่อง)</option>
-                </select>
+                <input
+                  type="text"
+                  maxLength={2}
+                  value={memberConfig.yearBe2Digit}
+                  onChange={(e) => {
+                    const digits = e.target.value.replace(/\D/g, '').slice(0, 2);
+                    setMemberConfig(prev => ({ ...prev, yearBe2Digit: digits }));
+                  }}
+                  placeholder={getCurrentThaiYear2Digit()}
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg font-mono font-bold text-base text-cyan-800 focus:ring-2 focus:ring-cyan-500 focus:outline-hidden"
+                />
+                <p className="text-[10.5px] text-slate-500 mt-1">
+                  พ.ศ. ปัจจุบัน: 25{getCurrentThaiYear2Digit()} ({getCurrentThaiYear2Digit()})
+                </p>
               </div>
+            </div>
+
+            {/* Auto-Reset New Year Toggle */}
+            <label className="flex items-start gap-2.5 p-3 bg-white border border-slate-200 rounded-xl cursor-pointer hover:border-sky-300 transition">
+              <input
+                type="checkbox"
+                checked={memberConfig.autoResetNewYear !== false}
+                onChange={(e) => setMemberConfig(prev => ({ ...prev, autoResetNewYear: e.target.checked }))}
+                className="mt-0.5 w-4 h-4 text-sky-600 rounded focus:ring-sky-500"
+              />
+              <div className="text-xs">
+                <div className="font-bold text-slate-800 flex items-center gap-1.5">
+                  <Calendar className="w-3.5 h-3.5 text-sky-600" />
+                  <span>รีเซ็ตลำดับผู้สมัครเป็น 001 อัตโนมัติเมื่อขึ้นปี พ.ศ. ใหม่</span>
+                </div>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  เมื่อเปลี่ยนขึ้น พ.ศ. ใหม่ (เช่น พ.ศ. 2570 → 70) ระบบจะเปลี่ยนเลขปีและเริ่มลำดับใหม่ที่ 001 โดยอัตโนมัติ (เช่น 370001)
+                </p>
+              </div>
+            </label>
+
+            {/* Reserved / Skipped Sequence Numbers */}
+            <div className="space-y-1.5">
+              <label className="block text-xs font-semibold text-slate-700">
+                เลขลำดับที่จองไว้ / ให้ข้ามอัตโนมัติ (ระบุเฉพาะเลขลำดับ 3 หลัก คั่นด้วยเครื่องหมายจุลภาค เช่น 116, 120, 199):
+              </label>
+              <input
+                type="text"
+                value={skippedInput}
+                onChange={(e) => setSkippedInput(e.target.value)}
+                placeholder="ว่างไว้หากไม่มีเลขจอง หรือกรอกเช่น 116, 120, 199"
+                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg font-mono text-xs text-slate-800 focus:ring-2 focus:ring-sky-500 focus:outline-hidden"
+              />
+              {parsedSkipped.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                  <span className="text-[10.5px] text-slate-500">ลำดับที่จะข้ามอัตโนมัติ:</span>
+                  {parsedSkipped.map((num) => (
+                    <span key={num} className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 border border-amber-300 font-mono text-[10.5px] font-bold">
+                      {String(num).padStart(3, '0')}
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Quick Presets for Member ID */}
@@ -216,24 +389,17 @@ export default function SequenceSettingsModal({
               <span className="text-slate-500 text-[11px]">ปุ่มลัดตั้งค่า:</span>
               <button
                 type="button"
-                onClick={() => setMemberConfig(prev => ({ ...prev, currentNumber: 30001, startNumber: 30001 }))}
-                className="px-2 py-1 bg-white hover:bg-sky-50 border border-sky-300 text-sky-700 rounded-md font-mono text-[11px] font-bold transition cursor-pointer"
+                onClick={() => setMemberConfig(prev => ({ ...prev, yearBe2Digit: '69', currentSequence: 115 }))}
+                className="px-2.5 py-1 bg-white hover:bg-sky-50 border border-sky-300 text-sky-800 rounded-md font-mono text-[11px] font-bold transition cursor-pointer"
               >
-                เริ่มที่ 30,001 (ค่าแนะนำ)
+                ต่อจากล่าสุด 369114 → เริ่มที่ 115 (369115)
               </button>
               <button
                 type="button"
-                onClick={() => setMemberConfig(prev => ({ ...prev, currentNumber: 31001, startNumber: 31001 }))}
-                className="px-2 py-1 bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 rounded-md font-mono text-[11px] transition cursor-pointer"
+                onClick={() => setMemberConfig(prev => ({ ...prev, yearBe2Digit: getCurrentThaiYear2Digit(), currentSequence: 1 }))}
+                className="px-2.5 py-1 bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 rounded-md font-mono text-[11px] transition cursor-pointer"
               >
-                ข้ามไป 31,001
-              </button>
-              <button
-                type="button"
-                onClick={() => setMemberConfig(prev => ({ ...prev, currentNumber: 36901, startNumber: 36901 }))}
-                className="px-2 py-1 bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 rounded-md font-mono text-[11px] transition cursor-pointer"
-              >
-                ข้ามไป 36,901
+                รีเซ็ตต้นปี → 001 ({formatMemberId6Digit('3', getCurrentThaiYear2Digit(), 1)})
               </button>
             </div>
 
@@ -384,7 +550,6 @@ export default function SequenceSettingsModal({
                 </span>
               </div>
 
-              {/* Progress bar inside book */}
               <div className="w-full bg-slate-200 h-2.5 rounded-full overflow-hidden">
                 <div 
                   className="bg-linear-to-r from-red-500 to-amber-500 h-full rounded-full transition-all duration-300"
@@ -464,12 +629,13 @@ export default function SequenceSettingsModal({
         </div>
 
         {/* Footer Actions */}
-        <div className="px-6 py-4 bg-slate-100 border-t border-slate-200 flex items-center justify-between">
+        <div className="px-6 py-4 bg-slate-100 border-t border-slate-200 flex items-center justify-between shrink-0">
           <button
             type="button"
             onClick={() => {
-              setMemberConfig(DEFAULT_MEMBER_CONFIG);
-              setReceiptConfig(DEFAULT_RECEIPT_CONFIG);
+              setMemberConfig({ ...DEFAULT_MEMBER_CONFIG });
+              setSkippedInput('');
+              setReceiptConfig({ ...DEFAULT_RECEIPT_CONFIG });
             }}
             className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-200 rounded-lg transition cursor-pointer"
           >
@@ -514,7 +680,7 @@ export default function SequenceSettingsModal({
                 ยืนยันรหัสผ่านแอดมิน
               </h3>
               <p className="text-xs text-slate-500 mt-1">
-                กรุณาระบุรหัส PIN แอดมิน (PIN 4 ตัวท้าย เช่น <strong>5532</strong>) เพื่อยืนยันการเปลี่ยนเลขรันของสมาคมฯ
+                กรุณาระบุรหัส PIN แอดมิน (PIN 4 ตัวท้าย เช่น <strong>5532</strong>) เพื่อยืนยันการเปลี่ยนเลขรันสู่ระบบคลาวด์กลาง
               </p>
             </div>
 
@@ -541,6 +707,7 @@ export default function SequenceSettingsModal({
               <div className="flex items-center gap-2 pt-2">
                 <button
                   type="button"
+                  disabled={isSaving}
                   onClick={() => setShowPinModal(false)}
                   className="flex-1 py-2 text-xs font-semibold text-slate-700 border border-slate-300 hover:bg-slate-100 rounded-xl transition cursor-pointer"
                 >
@@ -548,9 +715,11 @@ export default function SequenceSettingsModal({
                 </button>
                 <button
                   type="submit"
-                  className="flex-1 py-2 text-xs font-bold bg-sky-700 hover:bg-sky-800 text-white rounded-xl shadow transition cursor-pointer"
+                  disabled={isSaving}
+                  className="flex-1 py-2 text-xs font-bold bg-sky-700 hover:bg-sky-800 text-white rounded-xl shadow transition cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-60"
                 >
-                  ยืนยันบันทึก
+                  {isSaving && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
+                  <span>{isSaving ? 'กำลังบันทึก...' : 'ยืนยันบันทึก'}</span>
                 </button>
               </div>
             </form>

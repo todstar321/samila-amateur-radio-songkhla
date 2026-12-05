@@ -56,7 +56,8 @@ import {
   getCurrentReceiptInfo, 
   getMemberSequenceConfig, 
   advanceReceiptSequence, 
-  formatMemberId 
+  formatMemberId,
+  peekNextMemberId
 } from '../utils/sequenceNumberUtils';
 import { 
   fetchCentralLayoutSettings, 
@@ -613,7 +614,7 @@ export default function DocumentStudio({
 
   // Effective Member ID, Book No, and Receipt No for live documents
   // Crucial: Member ID strictly matches between Application Form, Receipt, and Certificate
-  const effectiveMemberId = customMemberIdOverride || activeMember.memberId || formatMemberId(memberSeqConfig.currentNumber, memberSeqConfig.paddingDigits, memberSeqConfig.prefix);
+  const effectiveMemberId = customMemberIdOverride || activeMember.memberId || peekNextMemberId(activeMember.membershipTierKey || activeMember.memberType || '3', memberSeqConfig);
   const effectiveBookNo = receiptSeqInfo.bookNo;
   const effectiveReceiptNo = receiptSeqInfo.receiptNo;
 
@@ -3530,6 +3531,8 @@ export default function DocumentStudio({
       <SequenceSettingsModal
         isOpen={isSequenceModalOpen}
         onClose={() => setIsSequenceModalOpen(false)}
+        membersList={membersList}
+        currentUser={currentUser}
         onSaveSuccess={() => {
           setReceiptSeqInfo(getCurrentReceiptInfo());
           setMemberSeqConfig(getMemberSequenceConfig());
