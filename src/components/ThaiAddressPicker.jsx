@@ -131,7 +131,7 @@ export default function ThaiAddressPicker({
         )}
       </div>
 
-      {/* Row 1: เลขที่บ้าน + หมู่ที่ + ชื่อหมู่บ้าน / อาคาร / ถนน */}
+      {/* Row 1: เลขที่บ้าน (บังคับ=แดงจนกว่าจะกรอก) + หมู่ที่ (ไม่บังคับ=เหลือง) + ชื่อหมู่บ้าน/ซอย/ถนน (ไม่บังคับ=เหลือง) */}
       <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
         <div className="sm:col-span-3">
           <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -142,34 +142,38 @@ export default function ThaiAddressPicker({
             placeholder="เช่น 66 หรือ 123/4"
             value={value.houseNo || ''}
             onChange={(e) => handleFieldChange('houseNo', e.target.value)}
-            className="w-full px-3 py-2.5 bg-white border border-slate-300 rounded-lg text-sm text-slate-900 focus:border-sky-600 focus:ring-2 focus:ring-sky-200 outline-none transition"
+            className={`w-full px-3 py-2.5 border rounded-lg text-sm text-slate-900 focus:border-sky-600 focus:ring-2 focus:ring-sky-200 outline-none transition ${
+              required && !String(value.houseNo || '').trim()
+                ? 'border-l-4 border-l-rose-500 border-rose-300 bg-rose-50/40'
+                : 'bg-white border-slate-300'
+            }`}
             required={required}
           />
         </div>
 
         <div className="sm:col-span-2">
           <label className="block text-xs font-semibold text-slate-700 mb-1">
-            หมู่ที่ <span className="text-slate-400 font-normal">(ถ้ามี)</span>
+            หมู่ที่ <span className="text-amber-700 font-normal">(ถ้ามี)</span>
           </label>
           <input
             type="text"
             placeholder="เช่น 2"
             value={value.moo || ''}
             onChange={(e) => handleFieldChange('moo', e.target.value)}
-            className="w-full px-3 py-2.5 bg-white border border-slate-300 rounded-lg text-sm text-slate-900 focus:border-sky-600 focus:ring-2 focus:ring-sky-200 outline-none transition"
+            className="w-full px-3 py-2.5 border border-l-4 border-l-amber-400 border-amber-300 bg-amber-50/30 rounded-lg text-sm text-slate-900 focus:bg-white focus:border-sky-600 focus:ring-2 focus:ring-sky-200 outline-none transition"
           />
         </div>
 
         <div className="sm:col-span-7">
           <label className="block text-xs font-semibold text-slate-700 mb-1">
-            ชื่อหมู่บ้าน / อาคาร / ซอย / ถนน <span className="text-slate-400 font-normal">(ถ้ามี)</span>
+            ชื่อหมู่บ้าน / อาคาร / ซอย / ถนน <span className="text-amber-700 font-normal">(ถ้ามี)</span>
           </label>
           <input
             type="text"
             placeholder="เช่น หมู่บ้านประกายทอง ซ.5 ถ.รามวิถี"
             value={value.village || ''}
             onChange={(e) => handleFieldChange('village', e.target.value)}
-            className="w-full px-3 py-2.5 bg-white border border-slate-300 rounded-lg text-sm text-slate-900 focus:border-sky-600 focus:ring-2 focus:ring-sky-200 outline-none transition"
+            className="w-full px-3 py-2.5 border border-l-4 border-l-amber-400 border-amber-300 bg-amber-50/30 rounded-lg text-sm text-slate-900 focus:bg-white focus:border-sky-600 focus:ring-2 focus:ring-sky-200 outline-none transition"
           />
         </div>
       </div>
@@ -184,7 +188,11 @@ export default function ThaiAddressPicker({
           <select
             value={value.province || ''}
             onChange={(e) => handleFieldChange('province', e.target.value)}
-            className="w-full h-[42px] px-2.5 bg-white border border-slate-300 rounded-lg text-sm text-slate-900 focus:border-sky-600 focus:ring-2 focus:ring-sky-200 outline-none transition"
+            className={`w-full h-[42px] px-2.5 border rounded-lg text-sm text-slate-900 focus:border-sky-600 focus:ring-2 focus:ring-sky-200 outline-none transition ${
+              required && !value.province
+                ? 'border-l-4 border-l-rose-500 border-rose-300 bg-rose-50/40'
+                : 'bg-white border-slate-300'
+            }`}
             required={required}
           >
             <option value="">เลือกจังหวัด</option>
@@ -207,7 +215,11 @@ export default function ThaiAddressPicker({
             value={value.district || ''}
             onChange={(e) => handleFieldChange('district', e.target.value)}
             disabled={!value.province}
-            className="w-full h-[42px] px-2.5 bg-white border border-slate-300 rounded-lg text-sm text-slate-900 focus:border-sky-600 focus:ring-2 focus:ring-sky-200 outline-none transition disabled:bg-slate-100 disabled:text-slate-400"
+            className={`w-full h-[42px] px-2.5 border rounded-lg text-sm text-slate-900 focus:border-sky-600 focus:ring-2 focus:ring-sky-200 outline-none transition disabled:bg-slate-100 disabled:text-slate-400 ${
+              required && value.province && !value.district
+                ? 'border-l-4 border-l-rose-500 border-rose-300 bg-rose-50/40'
+                : 'bg-white border-slate-300'
+            }`}
             required={required}
           >
             <option value="">{value.province ? `เลือก${isBangkok ? 'เขต' : 'อำเภอ'}` : 'เลือกจังหวัดก่อน'}</option>
@@ -228,7 +240,11 @@ export default function ThaiAddressPicker({
             value={selectedSubValue}
             onChange={(e) => handleFieldChange('subdistrict', e.target.value)}
             disabled={!value.district}
-            className="w-full h-[42px] px-2.5 bg-white border border-slate-300 rounded-lg text-sm text-slate-900 focus:border-sky-600 focus:ring-2 focus:ring-sky-200 outline-none transition disabled:bg-slate-100 disabled:text-slate-400"
+            className={`w-full h-[42px] px-2.5 border rounded-lg text-sm text-slate-900 focus:border-sky-600 focus:ring-2 focus:ring-sky-200 outline-none transition disabled:bg-slate-100 disabled:text-slate-400 ${
+              required && value.district && !value.subdistrict
+                ? 'border-l-4 border-l-rose-500 border-rose-300 bg-rose-50/40'
+                : 'bg-white border-slate-300'
+            }`}
             required={required}
           >
             <option value="">{value.district ? `เลือก${isBangkok ? 'แขวง' : 'ตำบล'}` : 'เลือกอำเภอก่อน'}</option>

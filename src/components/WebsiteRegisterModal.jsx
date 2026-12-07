@@ -263,7 +263,11 @@ export default function WebsiteRegisterModal({
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 placeholder="เช่น นายสมชาย ใจดี"
-                className="w-full pl-9 pr-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500 transition"
+                className={`w-full pl-9 pr-3.5 py-2.5 border rounded-xl text-sm text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500 transition ${
+                  fullName.trim()
+                    ? 'bg-white border-slate-300'
+                    : 'border-l-4 border-l-rose-500 border-rose-300 bg-rose-50/40'
+                }`}
                 required
               />
             </div>
@@ -275,7 +279,7 @@ export default function WebsiteRegisterModal({
               <label className="block text-xs sm:text-sm font-semibold text-slate-800">
                 2. เบอร์โทรศัพท์มือถือ (10 หลัก) <span className="text-rose-600">*</span>
               </label>
-              <span className={`text-[11px] font-mono font-bold ${phone.replace(/\D/g, '').length === 10 ? 'text-emerald-600' : 'text-slate-400'}`}>
+              <span className={`text-[11px] font-mono font-bold ${phone.replace(/\D/g, '').length === 10 ? 'text-emerald-600' : 'text-rose-600'}`}>
                 {phone.replace(/\D/g, '').length}/10 หลัก
               </span>
             </div>
@@ -289,7 +293,11 @@ export default function WebsiteRegisterModal({
                 value={phone}
                 onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
                 placeholder="เช่น 0812345678 (กรอกตัวเลข 10 หลัก)"
-                className="w-full pl-9 pr-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-mono tracking-wider text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500 transition"
+                className={`w-full pl-9 pr-3.5 py-2.5 border rounded-xl text-sm font-mono tracking-wider text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500 transition ${
+                  phone.replace(/\D/g, '').length === 10
+                    ? 'bg-white border-slate-300'
+                    : 'border-l-4 border-l-rose-500 border-rose-300 bg-rose-50/40'
+                }`}
                 required
               />
             </div>
@@ -301,7 +309,7 @@ export default function WebsiteRegisterModal({
               <label className="block text-xs sm:text-sm font-semibold text-slate-800">
                 3. เลขบัตรประชาชน 13 หลัก <span className="text-rose-600">*</span>
               </label>
-              <span className={`text-[11px] font-mono font-bold ${cleanCitizenDigits.length === 13 ? 'text-emerald-600' : 'text-slate-400'}`}>
+              <span className={`text-[11px] font-mono font-bold ${cleanCitizenDigits.length === 13 ? 'text-emerald-600' : 'text-rose-600'}`}>
                 {cleanCitizenDigits.length}/13 หลัก
               </span>
             </div>
@@ -315,7 +323,11 @@ export default function WebsiteRegisterModal({
                 value={citizenId}
                 onChange={(e) => setCitizenId(e.target.value.replace(/\D/g, '').slice(0, 13))}
                 placeholder="กรอกเลขประจำตัวประชาชน 13 หลัก (ตัวเลขเท่านั้น)"
-                className="w-full pl-9 pr-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-mono tracking-wider text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500 transition"
+                className={`w-full pl-9 pr-3.5 py-2.5 border rounded-xl text-sm font-mono tracking-wider text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500 transition ${
+                  cleanCitizenDigits.length === 13
+                    ? 'bg-white border-slate-300'
+                    : 'border-l-4 border-l-rose-500 border-rose-300 bg-rose-50/40'
+                }`}
                 required
               />
             </div>
@@ -329,10 +341,10 @@ export default function WebsiteRegisterModal({
             </p>
           </div>
 
-          {/* 4. นามเรียกขาน (ถ้ามี) */}
+          {/* 4. นามเรียกขาน (ถ้ามี - แถบสีเหลือง ช่องไม่บังคับ) */}
           <div>
             <label className="block text-xs sm:text-sm font-semibold text-slate-800 mb-1.5">
-              4. นามเรียกขาน <span className="text-slate-400 font-normal text-xs">(ถ้ามี - ไม่บังคับ)</span>
+              4. นามเรียกขาน <span className="text-amber-700 font-normal text-xs">(ถ้ามี - ไม่บังคับ)</span>
             </label>
             <div className="relative">
               <span className="absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400">
@@ -343,7 +355,7 @@ export default function WebsiteRegisterModal({
                 value={callsign}
                 onChange={(e) => setCallsign(e.target.value.toUpperCase())}
                 placeholder="เช่น HS9XXX หรือ E26XXX (หากยังไม่มีให้เว้นว่างได้)"
-                className="w-full pl-9 pr-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-mono uppercase text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500 transition"
+                className="w-full pl-9 pr-3.5 py-2.5 border border-l-4 border-l-amber-400 border-amber-300 bg-amber-50/30 rounded-xl text-sm font-mono uppercase text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500 transition"
               />
             </div>
           </div>
@@ -355,7 +367,7 @@ export default function WebsiteRegisterModal({
             </label>
             <div
               className={`p-4 rounded-xl border-2 border-dashed transition flex flex-col sm:flex-row items-center gap-4 ${
-                photoPreview ? 'bg-emerald-50/50 border-emerald-400' : 'bg-slate-50 border-slate-300'
+                photoPreview ? 'bg-emerald-50/50 border-emerald-400' : 'bg-rose-50/40 border-rose-400 border-l-4 border-l-rose-500'
               }`}
             >
               <div

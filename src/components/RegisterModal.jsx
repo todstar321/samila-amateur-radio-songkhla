@@ -27,8 +27,9 @@ import {
 } from 'lucide-react';
 import AssociationLogo from './AssociationLogo';
 import DeveloperCredit from './DeveloperCredit';
-import BuddhistDatePicker from './BuddhistDatePicker';
+import BuddhistDatePicker, { parseBuddhistDate } from './BuddhistDatePicker';
 import ThaiAddressPicker, { EMPTY_THAI_ADDRESS, formatStructuredThaiAddress } from './ThaiAddressPicker';
+import PhotoCropModal from './PhotoCropModal';
 import { consumeMemberIdAsync, peekNextMemberId } from '../utils/sequenceNumberUtils';
 import { sendNewApplicationToTelegram } from '../utils/telegramNotifyUtils';
 import { uploadToCloudinary } from '../utils/cloudinaryUtils';
@@ -45,6 +46,61 @@ function splitThaiNamePrefix(rawFullName = '') {
   }
   return { prefix: 'นาย', name: trimmed };
 }
+
+/**
+ * Calculate official Thai National ID Card expiry date (พ.ศ.):
+ * - If applicant is >= 70 years old on the issue date -> 'ตลอดชีพ' (Lifetime)
+ * - Otherwise -> 8 full years counted from the next birthday on/after the issue date,
+ *   expiring 1 day before that birthday (ปกติหมดใน 8 ปี และก่อนวันเกิด 1 วัน)
+ */
+function calculateThaiIdExpiryDate(birthDateStr, issueDateStr) {
+  const b = parseBuddhistDate(birthDateStr);
+  const iss = parseBuddhistDate(issueDateStr);
+  if (!b || !iss) return '';
+
+  const bYearCe = b.yearBe - 543;
+  const iYearCe = iss.yearBe - 543;
+
+  // Age on issue date
+  let ageAtIssue = iYearCe - bYearCe;
+  if (iss.month < b.month || (iss.month === b.month && iss.day < b.day)) {
+    ageAtIssue -= 1;
+  }
+
+  // Lifetime exception for age >= 70
+  if (ageAtIssue >= 70) {
+    return 'ตลอดชีพ';
+  }
+
+  // Next birthday on or after the issue date
+  const issueTime = new Date(iYearCe, iss.month - 1, iss.day).getTime();
+  const bdayInIssueYearTime = new Date(iYearCe, b.month - 1, b.day).getTime();
+  const baseBirthdayYearCe = bdayInIssueYearTime >= issueTime ? iYearCe : iYearCe + 1;
+
+  // +8 years from that birthday, minus 1 day (ก่อนวันเกิด 1 วัน)
+  const expiryDateObj = new Date(baseBirthdayYearCe + 8, b.month - 1, b.day - 1);
+  const expDay = String(expiryDateObj.getDate()).padStart(2, '0');
+  const expMonth = String(expiryDateObj.getMonth() + 1).padStart(2, '0');
+  const expYearBe = expiryDateObj.getFullYear() + 543;
+  return `${expDay}/${expMonth}/${expYearBe}`;
+}
+
+function getGenderForPrefix(selectedPrefix) {
+  if (selectedPrefix === 'นาย') return 'ชาย';
+  if (selectedPrefix === 'นาง' || selectedPrefix === 'นางสาว') return 'หญิง';
+  return null;
+}
+
+// Visual field tone helpers:
+// Required manual fields -> red left bar until validly filled (then bar disappears)
+// Optional manual fields -> yellow left bar
+const reqFieldClass = (isValid) =>
+  isValid
+    ? 'bg-white border-slate-300'
+    : 'border-l-4 border-l-rose-500 border-rose-300 bg-rose-50/40';
+
+const OPT_FIELD_CLASS =
+  'border-l-4 border-l-amber-400 border-amber-300 bg-amber-50/30 focus:bg-white';
 
 export default function RegisterModal({ 
   isOpen, 
@@ -80,16 +136,21 @@ export default function RegisterModal({
   const [fullNameTh, setFullNameTh] = useState('');
   const [fullNameEn, setFullNameEn] = useState('');
   const [citizenId, setCitizenId] = useState('');
-  const [citizenIssueDate, setCitizenIssueDate] = useState('10/05/2569');
-  const [citizenExpiryDate, setCitizenExpiryDate] = useState('09/05/2579');
+  const [citizenIssueDate, setCitizenIssueDate] = useState(''); // ค่าว่างเพื่อให้ผู้สมัครกรอกเอง
+  const [citizenExpiryDate, setCitizenExpiryDate] = useState(''); // คำนวณอัตโนมัติ (แก้ไขเองได้)
+  const [isExpiryAutoCalculated, setIsExpiryAutoCalculated] = useState(false);
   
   // Birthdate with Buddhist Era (พ.ศ.)
-  const [birthDate, setBirthDate] = useState('01/01/2535');
-  const [birthYearBe, setBirthYearBe] = useState('2535');
-  const [birthMonth, setBirthMonth] = useState('1');
-  const [birthDay, setBirthDay] = useState('1');
+  const [birthDate, setBirthDate] = useState('');
+  const [birthYearBe, setBirthYearBe] = useState('');
+  const [birthMonth, setBirthMonth] = useState('');
+  const [birthDay, setBirthDay] = useState('');
   const [gender, setGender] = useState('ชาย');
   const [maritalStatus, setMaritalStatus] = useState('โสด');
+
+  // 2-Inch Portrait Photo Cropper Modal state
+  const [cropModalOpen, setCropModalOpen] = useState(false);
+  const [rawPhotoForCrop, setRawPhotoForCrop] = useState(null);
   
   // Step 3: Contact & Structured Address (จังหวัด -> อำเภอ -> ตำบล + หมู่บ้าน + เลขที่บ้าน -> รหัสไปรษณีย์อัตโนมัติ)
   const [currentAddrObj, setCurrentAddrObj] = useState({ ...EMPTY_THAI_ADDRESS, province: 'สงขลา' });
@@ -133,6 +194,8 @@ export default function RegisterModal({
         const parsed = splitThaiNamePrefix(currentUser.fullName);
         setPrefix(parsed.prefix);
         setFullNameTh(parsed.name);
+        const autoG = getGenderForPrefix(parsed.prefix);
+        if (autoG) setGender(autoG);
       }
       if (currentUser.citizenId && !citizenId) {
         setCitizenId(String(currentUser.citizenId).replace(/\D/g, '').slice(0, 13));
@@ -148,9 +211,56 @@ export default function RegisterModal({
 
   if (!isOpen) return null;
 
-  // Calculate age from Buddhist Year
+  // Calculate exact age from Buddhist birthDate (or '-' if not yet selected)
   const currentYearBe = new Date().getFullYear() + 543;
-  const calculatedAge = Math.max(1, currentYearBe - parseInt(birthYearBe || currentYearBe));
+  const parsedBirth = parseBuddhistDate(birthDate);
+  const calculatedAge = (() => {
+    if (!parsedBirth) return null;
+    const now = new Date();
+    const curM = now.getMonth() + 1;
+    const curD = now.getDate();
+    let age = currentYearBe - parsedBirth.yearBe;
+    if (curM < parsedBirth.month || (curM === parsedBirth.month && curD < parsedBirth.day)) {
+      age -= 1;
+    }
+    return Math.max(1, age);
+  })();
+
+  // Handle Prefix change -> auto-set Gender (เช่น นาย -> ชาย, นาง/นางสาว -> หญิง)
+  const handlePrefixChange = (nextPrefix) => {
+    setPrefix(nextPrefix);
+    const autoG = getGenderForPrefix(nextPrefix);
+    if (autoG) {
+      setGender(autoG);
+    }
+  };
+
+  // Auto-calculate Thai ID Card expiry date whenever birthDate or citizenIssueDate is updated
+  const syncAutoExpiry = (nextBirthStr, nextIssueStr) => {
+    if (nextBirthStr && nextIssueStr) {
+      const autoExp = calculateThaiIdExpiryDate(nextBirthStr, nextIssueStr);
+      if (autoExp) {
+        setCitizenExpiryDate(autoExp);
+        setIsExpiryAutoCalculated(true);
+      }
+    }
+  };
+
+  // Open 2-inch portrait cropper modal when selecting portrait photo
+  const handleSelectPortraitPhoto = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setErrorMessage('');
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      if (ev.target?.result) {
+        setRawPhotoForCrop(ev.target.result);
+        setCropModalOpen(true);
+      }
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
 
   // Payment Calculation (ไม่มีค่าธรรมเนียมแรกเข้า 100 บาท ตามระเบียบสมาคม)
   // รหัสหลักที่ 1 ของรหัสสมาชิก 6 หลัก: 1=กิตติมศักดิ์, 2=สามัญตลอดชีพ, 3=สามัญราย 5 ปี, (4=วิสามัญ ยกเลิกแล้ว), 5=องค์กรวิทยุสมัครเล่น
@@ -379,7 +489,7 @@ export default function RegisterModal({
       }
     } else if (currentStep === 4) {
       const missingDocs = [];
-      if (!photoPreview) missingDocs.push('รูปถ่ายหน้าตรง 1 นิ้ว');
+      if (!photoPreview) missingDocs.push('รูปถ่ายหน้าตรง 2 นิ้ว');
       if (!idCardPreview) missingDocs.push('สำเนาบัตรประชาชน');
       if (missingDocs.length > 0) {
         setErrorMessage(`ไม่สามารถผ่านขั้นตอนนี้ได้ กรุณาแนบรูปเอกสารให้ครบทั้ง 2 รายการ (ยังขาด: ${missingDocs.join(', ')})`);
@@ -505,7 +615,7 @@ export default function RegisterModal({
       }
 
       const missingDocs = [];
-      if (!photoPreview) missingDocs.push('รูปถ่ายหน้าตรง 1 นิ้ว');
+      if (!photoPreview) missingDocs.push('รูปถ่ายหน้าตรง 2 นิ้ว');
       if (!idCardPreview) missingDocs.push('สำเนาบัตรประชาชน');
       if (missingDocs.length > 0) {
         setErrorMessage(`กรุณาแนบรูปเอกสารหลักฐานให้ครบทั้ง 2 รายการ (ยังขาด: ${missingDocs.join(', ')})`);
@@ -588,7 +698,7 @@ export default function RegisterModal({
         citizenIssueDate: citizenIssueDate.trim() || '10/05/2569',
         citizenExpiryDate: citizenExpiryDate.trim() || '09/05/2579',
         birthDate: birthDate.trim() || `${String(birthDay || '1').padStart(2, '0')}/${String(birthMonth || '1').padStart(2, '0')}/${birthYearBe}`,
-        age: calculatedAge,
+        age: calculatedAge || 1,
         gender: gender,
         maritalStatus: maritalStatus,
         postalCode: cleanPostal,
@@ -727,7 +837,7 @@ export default function RegisterModal({
               />
             </div>
 
-            {/* Step Badges Row */}
+              {/* Step Badges Row */}
             <div className="grid grid-cols-6 gap-1 sm:gap-1.5 mt-3">
               {stepShortTitles.map((title, idx) => {
                 const stepNum = idx + 1;
@@ -759,6 +869,20 @@ export default function RegisterModal({
                   </button>
                 );
               })}
+            </div>
+
+            {/* Color Legend for Required (Red) vs Optional (Yellow) Fields */}
+            <div className="mt-2.5 pt-2 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-3.5 rounded-xs bg-rose-500 inline-block shrink-0" />
+                  <span><strong className="text-rose-700">แถบสีแดง</strong> = ช่องบังคับกรอก (หายไปเมื่อกรอกครบ)</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-3.5 rounded-xs bg-amber-400 inline-block shrink-0" />
+                  <span><strong className="text-amber-700">แถบสีเหลือง</strong> = ช่องเพิ่มเติม (กรอกหรือไม่กรอกก็ได้)</span>
+                </span>
+              </div>
             </div>
           </div>
         )}
@@ -902,7 +1026,7 @@ export default function RegisterModal({
                             placeholder="เช่น HS9XXX หรือ E26XXX"
                             value={callsign}
                             onChange={(e) => setCallsign(e.target.value.toUpperCase())}
-                            className="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-lg text-base font-mono font-bold uppercase focus:border-sky-600 focus:ring-2 focus:ring-sky-200 outline-none"
+                            className={`w-full px-3.5 py-2.5 border rounded-lg text-base font-mono font-bold uppercase focus:border-sky-600 focus:ring-2 focus:ring-sky-200 outline-none transition ${reqFieldClass(Boolean(callsign.trim()))}`}
                             autoFocus
                             required
                           />
@@ -947,7 +1071,7 @@ export default function RegisterModal({
                           </label>
                           <select
                             value={prefix}
-                            onChange={(e) => setPrefix(e.target.value)}
+                            onChange={(e) => handlePrefixChange(e.target.value)}
                             className="w-full px-3 py-2.5 bg-white border border-slate-300 rounded-lg text-sm focus:border-sky-600 focus:ring-2 focus:ring-sky-200 outline-none"
                           >
                             <option value="นาย">นาย</option>
@@ -970,7 +1094,7 @@ export default function RegisterModal({
                               value={customPrefix}
                               onChange={(e) => setCustomPrefix(e.target.value)}
                               placeholder="ระบุคำนำหน้า"
-                              className="w-full px-3 py-2.5 bg-white border border-slate-300 rounded-lg text-sm focus:border-sky-600 focus:ring-2 focus:ring-sky-200 outline-none"
+                              className={`w-full px-3 py-2.5 border rounded-lg text-sm focus:border-sky-600 focus:ring-2 focus:ring-sky-200 outline-none transition ${reqFieldClass(Boolean(customPrefix.trim()))}`}
                               required
                             />
                           </div>
@@ -985,7 +1109,7 @@ export default function RegisterModal({
                             placeholder="เช่น ทีป์ชลิต ทองจันทร์"
                             value={fullNameTh}
                             onChange={(e) => setFullNameTh(e.target.value)}
-                            className="w-full px-3 py-2.5 bg-white border border-slate-300 rounded-lg text-sm focus:border-sky-600 focus:ring-2 focus:ring-sky-200 outline-none font-semibold"
+                            className={`w-full px-3 py-2.5 border rounded-lg text-sm focus:border-sky-600 focus:ring-2 focus:ring-sky-200 outline-none font-semibold transition ${reqFieldClass(Boolean(fullNameTh.trim()))}`}
                             required
                             autoFocus
                           />
@@ -1001,7 +1125,7 @@ export default function RegisterModal({
                           placeholder="เช่น Theepchalit Thongjun"
                           value={fullNameEn}
                           onChange={(e) => setFullNameEn(e.target.value)}
-                          className="w-full px-3 py-2.5 bg-white border border-slate-300 rounded-lg text-sm focus:border-sky-600 focus:ring-2 focus:ring-sky-200 outline-none font-mono"
+                          className={`w-full px-3 py-2.5 border rounded-lg text-sm focus:border-sky-600 focus:ring-2 focus:ring-sky-200 outline-none font-mono transition ${reqFieldClass(Boolean(fullNameEn.trim()))}`}
                           required
                         />
                       </div>
@@ -1010,68 +1134,10 @@ export default function RegisterModal({
                     {/* Divider */}
                     <hr className="border-slate-200" />
 
-                    {/* Subsection 2.2: ข้อมูลบัตรประจำตัวประชาชน */}
+                    {/* Subsection 2.2: วันเกิด เพศ และสถานภาพสมรส (ย้ายมาอยู่ด้านบนข้อมูลบัตรประชาชน เพื่อคำนวณวันหมดอายุบัตรอัตโนมัติ) */}
                     <div className="space-y-3.5">
                       <p className="text-xs font-bold text-slate-500 uppercase tracking-wider border-l-4 border-[#0c2746] pl-2.5">
-                        2.2 ข้อมูลบัตรประจำตัวประชาชน
-                      </p>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-                        <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1 flex items-center justify-between">
-                            <span>เลขประจำตัวประชาชน (13 หลัก) <span className="text-rose-600">*</span></span>
-                            <span className={`text-[11px] font-mono font-bold ${citizenId.replace(/\D/g, '').length === 13 ? 'text-emerald-600' : 'text-slate-400'}`}>
-                              {citizenId.replace(/\D/g, '').length}/13
-                            </span>
-                          </label>
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            placeholder="กรอกตัวเลข 13 หลัก"
-                            value={citizenId}
-                            onChange={(e) => setCitizenId(e.target.value.replace(/\D/g, '').slice(0, 13))}
-                            className="w-full px-3 py-2.5 bg-white border border-slate-300 rounded-lg text-sm font-mono tracking-wider focus:border-sky-600 focus:ring-2 focus:ring-sky-200 outline-none"
-                            required
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1 flex items-center justify-between">
-                            <span>วันออกบัตรประชาชน <span className="text-rose-600">*</span></span>
-                            <span className="text-[11px] text-sky-700 font-normal">พ.ศ.</span>
-                          </label>
-                          <BuddhistDatePicker
-                            value={citizenIssueDate}
-                            onChange={(val) => setCitizenIssueDate(val)}
-                            placeholder="วว/ดด/ปปปป (พ.ศ.)"
-                            minYearBe={2520}
-                            maxYearBe={2575}
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1 flex items-center justify-between">
-                            <span>วันบัตรหมดอายุ <span className="text-rose-600">*</span></span>
-                            <span className="text-[11px] text-sky-700 font-normal">พ.ศ.</span>
-                          </label>
-                          <BuddhistDatePicker
-                            value={citizenExpiryDate}
-                            onChange={(val) => setCitizenExpiryDate(val)}
-                            placeholder="วว/ดด/ปปปป (พ.ศ.)"
-                            minYearBe={2550}
-                            maxYearBe={2585}
-                          />
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Divider */}
-                    <hr className="border-slate-200" />
-
-                    {/* Subsection 2.3: วันเกิด เพศ และสถานภาพ */}
-                    <div className="space-y-3.5">
-                      <p className="text-xs font-bold text-slate-500 uppercase tracking-wider border-l-4 border-[#0c2746] pl-2.5">
-                        2.3 วันเกิด เพศ และสถานภาพสมรส
+                        2.2 วันเกิด เพศ และสถานภาพสมรส
                       </p>
 
                       <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5 items-end">
@@ -1089,25 +1155,28 @@ export default function RegisterModal({
                                 setBirthMonth(String(meta.month));
                                 setBirthYearBe(String(meta.yearBe));
                               }
+                              syncAutoExpiry(val, citizenIssueDate);
                             }}
-                            placeholder="วว/ดด/ปปปป (พ.ศ.)"
-                            minYearBe={2470}
+                            placeholder="เลือกวัน/เดือน/ปีเกิด (พ.ศ.)"
+                            minYearBe={2460}
                             maxYearBe={currentYearBe - 7}
+                            defaultViewYearBe={2535}
+                            fieldTone={birthDate ? 'normal' : 'required'}
                           />
                         </div>
 
                         <div className="sm:col-span-2">
                           <label className="block text-xs font-semibold text-slate-700 mb-1">
-                            อายุ
+                            อายุ (อัตโนมัติ)
                           </label>
                           <div className="px-3 py-2.5 bg-slate-100 border border-slate-300 rounded-lg text-sm font-bold text-slate-900 text-center font-mono">
-                            {calculatedAge} ปี
+                            {calculatedAge !== null ? `${calculatedAge} ปี` : '- ปี'}
                           </div>
                         </div>
 
                         <div className="sm:col-span-2">
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">
-                            เพศ <span className="text-rose-600">*</span>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1 flex items-center justify-between">
+                            <span>เพศ <span className="text-rose-600">*</span></span>
                           </label>
                           <select
                             value={gender}
@@ -1137,6 +1206,79 @@ export default function RegisterModal({
                           </select>
                         </div>
                       </div>
+                    </div>
+
+                    {/* Divider */}
+                    <hr className="border-slate-200" />
+
+                    {/* Subsection 2.3: ข้อมูลบัตรประจำตัวประชาชน (อยู่ด้านล่าง 2.2 และคำนวณวันหมดอายุ 8 ปี / ตลอดชีพ 70 ปี+ อัตโนมัติ) */}
+                    <div className="space-y-3.5">
+                      <p className="text-xs font-bold text-slate-500 uppercase tracking-wider border-l-4 border-[#0c2746] pl-2.5">
+                        2.3 ข้อมูลบัตรประจำตัวประชาชน
+                      </p>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1 flex items-center justify-between">
+                            <span>เลขประจำตัวประชาชน (13 หลัก) <span className="text-rose-600">*</span></span>
+                            <span className={`text-[11px] font-mono font-bold ${citizenId.replace(/\D/g, '').length === 13 ? 'text-emerald-600' : 'text-rose-600'}`}>
+                              {citizenId.replace(/\D/g, '').length}/13
+                            </span>
+                          </label>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            placeholder="กรอกตัวเลข 13 หลัก"
+                            value={citizenId}
+                            onChange={(e) => setCitizenId(e.target.value.replace(/\D/g, '').slice(0, 13))}
+                            className={`w-full px-3 py-2.5 border rounded-lg text-sm font-mono tracking-wider focus:border-sky-600 focus:ring-2 focus:ring-sky-200 outline-none transition ${reqFieldClass(citizenId.replace(/\D/g, '').length === 13)}`}
+                            required
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1 flex items-center justify-between">
+                            <span>วันออกบัตรประชาชน <span className="text-rose-600">*</span></span>
+                            <span className="text-[11px] text-sky-700 font-normal">พ.ศ.</span>
+                          </label>
+                          <BuddhistDatePicker
+                            value={citizenIssueDate}
+                            onChange={(val) => {
+                              setCitizenIssueDate(val);
+                              syncAutoExpiry(birthDate, val);
+                            }}
+                            placeholder="เลือกวันออกบัตร (พ.ศ.)"
+                            minYearBe={2520}
+                            maxYearBe={2575}
+                            fieldTone={citizenIssueDate ? 'normal' : 'required'}
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1 flex items-center justify-between">
+                            <span>วันบัตรหมดอายุ <span className="text-rose-600">*</span></span>
+                            <span className={`text-[10.5px] font-semibold ${isExpiryAutoCalculated && citizenExpiryDate ? 'text-emerald-700' : 'text-sky-700 font-normal'}`}>
+                              {isExpiryAutoCalculated && citizenExpiryDate ? 'อัตโนมัติ (แก้ไขได้)' : 'พ.ศ. / แก้ไขได้'}
+                            </span>
+                          </label>
+                          <BuddhistDatePicker
+                            value={citizenExpiryDate}
+                            onChange={(val) => {
+                              setCitizenExpiryDate(val);
+                              setIsExpiryAutoCalculated(false);
+                            }}
+                            placeholder="คำนวณอัตโนมัติ (หรือเลือกเอง)"
+                            minYearBe={2550}
+                            maxYearBe={2590}
+                            allowLifetimeBtn={true}
+                            fieldTone={citizenExpiryDate ? 'normal' : 'required'}
+                          />
+                        </div>
+                      </div>
+
+                      <p className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 leading-relaxed">
+                        💡 <strong>คำนวณวันหมดอายุบัตรอัตโนมัติ:</strong> เมื่อกรอกวันเกิดและวันออกบัตร ระบบจะคำนวณวันหมดอายุตามมาตรฐาน 8 ปี (ก่อนวันเกิด 1 วัน) และกรณีอายุครบ 70 ปีบริบูรณ์ ณ วันออกบัตรจะตั้งเป็น <strong>ตลอดชีพ</strong> ให้อัตโนมัติ (ท่านสามารถคลิกแก้ไขให้ตรงตามหน้าบัตรจริงได้เสมอ)
+                      </p>
                     </div>
                   </div>
                 </div>
@@ -1197,7 +1339,7 @@ export default function RegisterModal({
                         <div>
                           <label className="block text-xs font-semibold text-slate-700 mb-1 flex items-center justify-between">
                             <span>เบอร์โทรศัพท์มือถือ (10 หลัก) <span className="text-rose-600">*</span></span>
-                            <span className={`text-[11px] font-mono font-bold ${phone.replace(/\D/g, '').length === 10 ? 'text-emerald-600' : 'text-slate-400'}`}>
+                            <span className={`text-[11px] font-mono font-bold ${phone.replace(/\D/g, '').length === 10 ? 'text-emerald-600' : 'text-rose-600'}`}>
                               {phone.replace(/\D/g, '').length}/10
                             </span>
                           </label>
@@ -1207,34 +1349,34 @@ export default function RegisterModal({
                             placeholder="เช่น 0937925665"
                             value={phone}
                             onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
-                            className="w-full px-3 py-2.5 bg-white border border-slate-300 rounded-lg text-sm font-mono font-bold tracking-wider text-slate-900 focus:border-sky-600 focus:ring-2 focus:ring-sky-200 outline-none"
+                            className={`w-full px-3 py-2.5 border rounded-lg text-sm font-mono font-bold tracking-wider text-slate-900 focus:border-sky-600 focus:ring-2 focus:ring-sky-200 outline-none transition ${reqFieldClass(phone.replace(/\D/g, '').length === 10)}`}
                             required
                           />
                         </div>
 
                         <div>
                           <label className="block text-xs font-semibold text-slate-700 mb-1">
-                            อีเมล (E-MAIL) <span className="text-slate-400 font-normal">(ถ้ามี)</span>
+                            อีเมล (E-MAIL) <span className="text-amber-700 font-normal">(ถ้ามี)</span>
                           </label>
                           <input
                             type="email"
                             placeholder="example@mail.com"
                             value={email}
                             onChange={(e) => setEmail(e.target.value)}
-                            className="w-full px-3 py-2.5 bg-white border border-slate-300 rounded-lg text-sm font-mono focus:border-sky-600 focus:ring-2 focus:ring-sky-200 outline-none"
+                            className={`w-full px-3 py-2.5 border rounded-lg text-sm font-mono focus:border-sky-600 focus:ring-2 focus:ring-sky-200 outline-none transition ${OPT_FIELD_CLASS}`}
                           />
                         </div>
 
                         <div>
                           <label className="block text-xs font-semibold text-slate-700 mb-1">
-                            LINE ID <span className="text-slate-400 font-normal">(ถ้ามี)</span>
+                            LINE ID <span className="text-amber-700 font-normal">(ถ้ามี)</span>
                           </label>
                           <input
                             type="text"
                             placeholder="ไอดีไลน์"
                             value={lineId}
                             onChange={(e) => setLineId(e.target.value)}
-                            className="w-full px-3 py-2.5 bg-white border border-slate-300 rounded-lg text-sm font-mono focus:border-sky-600 focus:ring-2 focus:ring-sky-200 outline-none"
+                            className={`w-full px-3 py-2.5 border rounded-lg text-sm font-mono focus:border-sky-600 focus:ring-2 focus:ring-sky-200 outline-none transition ${OPT_FIELD_CLASS}`}
                           />
                         </div>
                       </div>
@@ -1333,43 +1475,66 @@ export default function RegisterModal({
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      {/* Photo 1 Inch */}
+                      {/* Photo 2 Inch (สัดส่วน 4 x 5.2 ซม. พร้อมระบบย่อ-ขยายและปรับตำแหน่งก่อนยืนยัน) */}
                       <div className={`p-4 rounded-xl text-center flex flex-col items-center justify-between border-2 border-dashed transition ${
-                        photoPreview ? 'bg-emerald-50/60 border-emerald-400' : 'bg-rose-50/40 border-rose-300'
+                        photoPreview ? 'bg-emerald-50/60 border-emerald-400' : 'bg-rose-50/40 border-rose-400 border-l-4 border-l-rose-500'
                       }`}>
                         <div>
-                          <p className="text-xs font-bold text-slate-800">
-                            รูปถ่ายหน้าตรง 1 นิ้ว <span className="text-rose-600">*</span>
+                          <p className="text-xs sm:text-sm font-bold text-slate-900">
+                            รูปถ่ายหน้าตรง 2 นิ้ว <span className="text-rose-600">*</span>
                           </p>
-                          <p className="text-[10px] text-slate-500 mb-2">(ใช้ติดบัตรและหนังสือรับรอง)</p>
+                          <p className="text-[11px] text-slate-600 mb-2">
+                            (สัดส่วน 4 × 5.2 ซม. • ปรับย่อ-ขยายจัดกรอบได้ก่อนยืนยัน)
+                          </p>
                         </div>
 
                         {photoPreview ? (
-                          <div className="relative mb-2">
-                            <img src={photoPreview} alt="Member Photo" className="w-16 h-20 object-cover rounded-md border border-emerald-400 shadow-sm" />
-                            <span className="absolute -top-1 -right-1 bg-emerald-500 text-white p-0.5 rounded-full">
+                          <div className="relative mb-2.5">
+                            <img
+                              src={photoPreview}
+                              alt="Member 2-Inch Photo"
+                              className="w-[72px] h-[94px] object-cover rounded-md border-2 border-emerald-500 shadow-sm bg-white"
+                            />
+                            <span className="absolute -top-1.5 -right-1.5 bg-emerald-500 text-white p-0.5 rounded-full shadow">
                               <Check className="w-3 h-3" />
                             </span>
                           </div>
                         ) : (
-                          <div className="w-16 h-20 bg-white rounded-md border border-rose-200 flex items-center justify-center text-rose-400 mb-2">
+                          <div className="w-[72px] h-[94px] bg-white rounded-md border border-rose-300 flex flex-col items-center justify-center text-rose-400 mb-2.5 gap-1">
                             <ImageIcon className="w-6 h-6" />
+                            <span className="text-[9px] font-mono font-bold text-rose-500">2 นิ้ว</span>
                           </div>
                         )}
 
-                        <label className={`px-3 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer shadow-2xs transition ${
-                          photoPreview
-                            ? 'bg-white hover:bg-emerald-50 border border-emerald-400 text-emerald-800'
-                            : 'bg-sky-700 hover:bg-sky-800 text-white'
-                        }`}>
-                          <span>{photoPreview ? '✓ แนบแล้ว (เปลี่ยนรูป)' : '+ เลือกรูปถ่าย (บังคับ)'}</span>
-                          <input type="file" accept="image/*" className="hidden" onChange={(e) => { setErrorMessage(''); handleFileChange(e, setPhotoPreview, setPhotoDataUrl, setPhotoBlob); }} />
-                        </label>
+                        <div className="flex flex-wrap items-center justify-center gap-1.5">
+                          <label className={`px-3 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer shadow-2xs transition ${
+                            photoPreview
+                              ? 'bg-white hover:bg-emerald-50 border border-emerald-400 text-emerald-800'
+                              : 'bg-sky-700 hover:bg-sky-800 text-white'
+                          }`}>
+                            <span>{photoPreview ? '✓ เปลี่ยนรูปใหม่' : '+ เลือกรูปถ่าย 2 นิ้ว (บังคับ)'}</span>
+                            <input type="file" accept="image/*" className="hidden" onChange={handleSelectPortraitPhoto} />
+                          </label>
+
+                          {photoPreview && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRawPhotoForCrop(rawPhotoForCrop || photoPreview);
+                                setCropModalOpen(true);
+                              }}
+                              className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 transition cursor-pointer"
+                              title="ปรับตำแหน่งและย่อ-ขยายภาพให้ได้สัดส่วน 2 นิ้ว"
+                            >
+                              ปรับขนาด/ย่อขยาย
+                            </button>
+                          )}
+                        </div>
                       </div>
 
                       {/* ID Card Copy */}
                       <div className={`p-4 rounded-xl text-center flex flex-col items-center justify-between border-2 border-dashed transition ${
-                        idCardPreview ? 'bg-emerald-50/60 border-emerald-400' : 'bg-rose-50/40 border-rose-300'
+                        idCardPreview ? 'bg-emerald-50/60 border-emerald-400' : 'bg-rose-50/40 border-rose-400 border-l-4 border-l-rose-500'
                       }`}>
                         <div>
                           <p className="text-xs font-bold text-slate-800">
@@ -1832,6 +1997,19 @@ export default function RegisterModal({
         </div>
 
       </div>
+
+      {/* Interactive 2-Inch Portrait Photo Cropper Modal (ปรับย่อ-ขยายและจัดกรอบสัดส่วน 2 นิ้ว) */}
+      <PhotoCropModal
+        isOpen={cropModalOpen}
+        imageSrc={rawPhotoForCrop}
+        onClose={() => setCropModalOpen(false)}
+        onConfirmCrop={({ dataUrl, blob }) => {
+          setPhotoPreview(dataUrl);
+          setPhotoDataUrl(dataUrl);
+          setPhotoBlob(blob);
+          setErrorMessage('');
+        }}
+      />
     </div>
   );
 }
