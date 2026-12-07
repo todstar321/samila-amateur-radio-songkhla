@@ -1,7 +1,21 @@
 export const defaultSectionThemes = {
+  welcome: {
+    id: "welcome",
+    name: "หน้าต้อนรับสมาคม (Welcome Screen)",
+    bgUrl: "https://images.unsplash.com/photo-1505118380757-91f5f5632de0?auto=format&fit=crop&w=2000&q=80",
+    opacity: 85,
+    overlayType: "ocean-deep",
+  },
+  login: {
+    id: "login",
+    name: "หน้าเข้าสู่ระบบ & ลงทะเบียนเว็บไซต์ (Login Gate)",
+    bgUrl: "https://images.unsplash.com/photo-1518837695005-2083093ee35b?auto=format&fit=crop&w=2000&q=80",
+    opacity: 85,
+    overlayType: "ocean-wave",
+  },
   hero: {
     id: "hero",
-    name: "หน้าแรก (Hero Banner & เข้าสู่ระบบ)",
+    name: "หน้าแรกหลังเข้าสู่ระบบ (Home Banner)",
     bgUrl: "https://images.unsplash.com/photo-1518837695005-2083093ee35b?auto=format&fit=crop&w=2000&q=80",
     opacity: 85, // 85% opacity so the picture is vibrant and clear
     overlayType: "ocean-wave",

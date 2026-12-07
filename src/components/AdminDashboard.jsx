@@ -176,10 +176,13 @@ export default function AdminDashboard({
   const [isTelegramModalOpen, setIsTelegramModalOpen] = useState(false);
 
   const sectionList = [
-    { id: 'hero', label: 'หน้าแรก (Hero)', icon: '🌊', desc: 'ส่วนต้อนรับ & ฟอร์มเข้าสู่ระบบสมาชิก' },
+    { id: 'welcome', label: 'หน้าต้อนรับสมาคม', icon: '👋', desc: 'หน้าแรกต้อนรับพร้อมปุ่มเข้าชมเว็บ' },
+    { id: 'login', label: 'หน้าเข้าสู่ระบบ (Login)', icon: '🔐', desc: 'หน้าเข้าสู่ระบบด้วยเบอร์โทรหรือนามเรียกขาน' },
+    { id: 'hero', label: 'หน้าแรกหลังเข้าระบบ', icon: '🌊', desc: 'หน้าหลักหลังเข้าสู่ระบบ & ข้อมูลสมาชิก' },
     { id: 'news', label: 'ข่าวสารและประกาศ', icon: '📰', desc: 'กระดานข่าวสารและกิจกรรม' },
     { id: 'repeaters', label: 'สถานีทวนสัญญาณ', icon: '📡', desc: 'ตารางความถี่และรีพีทเตอร์' },
     { id: 'services', label: 'งานทะเบียน & บริการ', icon: '📋', desc: 'บริการสมาชิกและดาวน์โหลดแบบฟอร์ม' },
+    { id: 'directory', label: 'ค้นหาเพื่อนสมาชิก', icon: '👥', desc: 'ทำเนียบและค้นหาเพื่อนสมาชิกสมาคม' },
     { id: 'contact', label: 'ติดต่อสมาคม & ท้ายเว็บ', icon: '📞', desc: 'ข้อมูลติดต่อและส่วนท้ายเว็บไซต์' },
     { id: 'admin', label: 'แผงควบคุมแอดมิน', icon: '⚡', desc: 'หน้าต่างแผงควบคุมระบบแอดมิน' },
   ];
@@ -263,7 +266,9 @@ export default function AdminDashboard({
       (mem.phone && mem.phone.includes(query));
 
     if (!matchSearch) return false;
+    const isWebOnly = mem.accountType === 'website_member' || mem.isAssociationMember === false || mem.status === 'สมาชิกเว็บไซต์';
     if (memberRoleFilter === 'admin') return mem.role === 'admin';
+    if (memberRoleFilter === 'website') return isWebOnly;
     if (memberRoleFilter === 'member') return mem.role === 'member' && mem.status === 'อนุมัติแล้ว';
     if (memberRoleFilter === 'pending') return mem.status === 'รอตรวจสอบ';
     if (memberRoleFilter === 'expiring-1m') return mem.expiryAlert === 'expiring-1m';
@@ -1342,6 +1347,17 @@ export default function AdminDashboard({
                 </button>
 
                 <button
+                  onClick={() => setMemberRoleFilter('website')}
+                  className={`px-3 py-1.5 rounded-lg font-medium transition cursor-pointer flex items-center gap-1 shrink-0 whitespace-nowrap ${
+                    memberRoleFilter === 'website'
+                      ? 'bg-sky-700 text-white font-bold shadow-xs'
+                      : 'bg-white text-sky-800 hover:bg-sky-50 border border-sky-200'
+                  }`}
+                >
+                  🌐 สมาชิกเว็บไซต์ ({membersList.filter(m => m.accountType === 'website_member' || m.isAssociationMember === false || m.status === 'สมาชิกเว็บไซต์').length})
+                </button>
+
+                <button
                   onClick={() => setMemberRoleFilter('pending')}
                   className={`px-3 py-1.5 rounded-lg font-medium transition cursor-pointer flex items-center gap-1 shrink-0 whitespace-nowrap ${
                     memberRoleFilter === 'pending'
@@ -1586,7 +1602,11 @@ export default function AdminDashboard({
 
                                 {/* SCROLLABLE COLUMN 8: สถานะสิทธิ์ */}
                                 <td className="py-2.5 px-3.5 text-xs whitespace-nowrap min-w-[170px]">
-                                  {mem.status === 'รอตรวจสอบ' ? (
+                                  {(mem.accountType === 'website_member' || mem.isAssociationMember === false || mem.status === 'สมาชิกเว็บไซต์') ? (
+                                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-sky-50 text-sky-800 border border-sky-200 font-semibold text-[11px] whitespace-nowrap">
+                                      🌐 สมาชิกเว็บไซต์ (ยังไม่สมัครสมาคม)
+                                    </span>
+                                  ) : mem.status === 'รอตรวจสอบ' ? (
                                     <button
                                       type="button"
                                       onClick={() => setReviewingApplicationMember(mem)}
@@ -2893,17 +2913,27 @@ export default function AdminDashboard({
                       <input 
                         type="file" 
                         accept="image/*" 
-                        onChange={(e) => {
+                        onChange={async (e) => {
                           const file = e.target.files?.[0];
-                          if (file) {
-                            const reader = new FileReader();
-                            reader.onload = (event) => {
-                              if (event.target?.result) {
-                                handleUpdateCurrentTheme('bgUrl', event.target.result);
-                                showToast(`อัปโหลดรูปภาพ "${file.name}" เรียบร้อยแล้ว`);
-                              }
-                            };
-                            reader.readAsDataURL(file);
+                          if (!file) return;
+                          // Instant preview via DataURL
+                          const reader = new FileReader();
+                          reader.onload = (event) => {
+                            if (event.target?.result) {
+                              handleUpdateCurrentTheme('bgUrl', event.target.result);
+                            }
+                          };
+                          reader.readAsDataURL(file);
+                          showToast(`กำลังอัปโหลดภาพพื้นหลัง "${file.name}" สู่ระบบคลาวด์...`);
+                          try {
+                            const cloudUrl = await uploadToCloudinary(file, { folder: 'samila_hs9as_backgrounds' });
+                            if (typeof cloudUrl === 'string' && cloudUrl.startsWith('http')) {
+                              handleUpdateCurrentTheme('bgUrl', cloudUrl);
+                              showToast(`อัปโหลดภาพพื้นหลัง "${file.name}" สำเร็จ! (กดบันทึกเพื่อนำไปใช้งานจริง)`);
+                            }
+                          } catch (uploadErr) {
+                            console.warn('[AdminDashboard] Background upload error:', uploadErr);
+                            showToast(`เลือกภาพ "${file.name}" แล้ว (กดบันทึกเพื่อนำไปใช้งาน)`);
                           }
                         }} 
                         className="hidden" 

@@ -135,6 +135,9 @@ export default function HeroSection({
   const heroBgImage = heroTheme.bgUrl || settings.heroBgUrl || "https://images.unsplash.com/photo-1518837695005-2083093ee35b?auto=format&fit=crop&w=2000&q=80";
   const heroOpacity = Math.max((heroTheme.opacity ?? 85) / 100, 0.45);
   const overlayGradient = getOverlayGradient(heroTheme.overlayType);
+  const isWebsiteOnlyMember = Boolean(
+    currentUser && (currentUser.accountType === 'website_member' || currentUser.isAssociationMember === false || currentUser.status === 'สมาชิกเว็บไซต์')
+  );
 
   return (
     <section id="home" className="relative overflow-hidden bg-[#011424] min-h-[calc(100vh-80px)] flex items-center">
@@ -334,7 +337,9 @@ export default function HeroSection({
                   <div className="flex items-center justify-between border-b border-slate-800 pb-3">
                     <span className="text-xs text-emerald-400 font-semibold flex items-center gap-1.5">
                       <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                      <span>เข้าสู่ระบบเรียบร้อยแล้ว</span>
+                      <span>
+                        {isWebsiteOnlyMember ? 'เข้าชมเว็บไซต์แล้ว (สมาชิกเว็บไซต์)' : 'เข้าสู่ระบบเรียบร้อยแล้ว'}
+                      </span>
                     </span>
                     <span className="text-[10px] font-mono text-sky-300 bg-sky-950/80 px-2 py-0.5 rounded border border-sky-800/60">
                       HS9AS
@@ -369,7 +374,7 @@ export default function HeroSection({
                       </h3>
 
                       <p className="text-xs text-slate-300 font-mono">
-                        นามเรียกขาน : <strong className="text-amber-300 font-bold">{currentUser.callsign || 'E26ECG'}</strong>
+                        นามเรียกขาน : <strong className="text-amber-300 font-bold">{currentUser.callsign && currentUser.callsign !== '-' ? currentUser.callsign : (isWebsiteOnlyMember ? 'ยังไม่ได้ระบุ' : 'รอ Callsign')}</strong>
                       </p>
 
                       {/* เครือข่าย DE : ข้อความธรรมดาแต่คลิกได้ */}
@@ -417,31 +422,57 @@ export default function HeroSection({
                     {/* สถานะประเภทสมาชิก */}
                     <div className="p-2.5 bg-slate-950/60 rounded-xl border border-slate-800 flex justify-between items-center">
                       <span className="text-slate-400">สถานะ :</span>
-                      <span className="font-semibold text-white">
-                        {currentUser.memberType || 'สมาชิกสามัญ 5 ปี'}
+                      <span className={`font-semibold ${isWebsiteOnlyMember ? 'text-cyan-300' : 'text-white'}`}>
+                        {isWebsiteOnlyMember ? 'สมาชิกเว็บไซต์ (ยังไม่สมัครสมาคม)' : (currentUser.memberType || 'สมาชิกสามัญ 5 ปี')}
                       </span>
                     </div>
 
-                    {/* วันเริ่ม - วันสิ้นสุด */}
-                    <div className="p-2.5 bg-slate-950/60 rounded-xl border border-slate-800 flex flex-wrap justify-between items-center gap-1">
-                      <div className="flex items-center gap-1">
-                        <span className="text-slate-400">วันเริ่ม :</span>
-                        <span className="font-mono text-slate-200">{currentUser.startDate || '16 พ.ย. 2569'}</span>
+                    {/* วันเริ่ม - วันสิ้นสุด (แสดงสำหรับสมาชิกสมาคม) */}
+                    {!isWebsiteOnlyMember && (
+                      <div className="p-2.5 bg-slate-950/60 rounded-xl border border-slate-800 flex flex-wrap justify-between items-center gap-1">
+                        <div className="flex items-center gap-1">
+                          <span className="text-slate-400">วันเริ่ม :</span>
+                          <span className="font-mono text-slate-200">{currentUser.startDate || '16 พ.ย. 2569'}</span>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <span className="text-slate-400">วันสิ้นสุด :</span>
+                          <span className="font-mono text-slate-200">{currentUser.endDate || '15 พ.ย. 2574'}</span>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-1">
-                        <span className="text-slate-400">วันสิ้นสุด :</span>
-                        <span className="font-mono text-slate-200">{currentUser.endDate || '15 พ.ย. 2574'}</span>
-                      </div>
-                    </div>
+                    )}
 
                     {/* สถานะสมาชิกภาพ */}
                     <div className="p-2.5 bg-slate-950/60 rounded-xl border border-slate-800 flex justify-between items-center">
                       <span className="text-slate-400">สถานะสมาชิกภาพ :</span>
-                      <span className="text-emerald-400 font-semibold flex items-center gap-1">
-                        <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                        <span>{currentUser.memberStatus || 'ปกติ (Active)'}</span>
-                      </span>
+                      {isWebsiteOnlyMember ? (
+                        <span className="text-amber-300 font-semibold flex items-center gap-1">
+                          <UserPlus className="w-3.5 h-3.5 text-amber-300" />
+                          <span>ยังไม่เป็นสมาชิกสมาคม</span>
+                        </span>
+                      ) : (
+                        <span className="text-emerald-400 font-semibold flex items-center gap-1">
+                          <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                          <span>{currentUser.memberStatus || 'ปกติ (Active)'}</span>
+                        </span>
+                      )}
                     </div>
+
+                    {/* แถบเชิญชวนสมัครสมาชิกสมาคม สำหรับสมาชิกเว็บไซต์ */}
+                    {isWebsiteOnlyMember && (
+                      <div className="p-3.5 rounded-xl bg-gradient-to-br from-emerald-950/80 to-teal-950/80 border border-emerald-400/50 space-y-2.5 shadow-md">
+                        <p className="text-xs text-emerald-100 leading-relaxed">
+                          ท่านลงทะเบียนเข้าชมเว็บไซต์เรียบร้อยแล้ว หากต้องการรับสิทธิประโยชน์สมาชิก ใบเสร็จรับเงิน และหนังสือรับรองสมาคมฯ สามารถสมัครสมาชิกสมาคมได้ทันที
+                        </p>
+                        <button
+                          type="button"
+                          onClick={onOpenRegister}
+                          className="w-full py-2.5 px-3 bg-gradient-to-r from-emerald-400 via-teal-400 to-emerald-400 hover:from-emerald-300 hover:to-teal-300 text-slate-950 font-extrabold rounded-xl text-xs shadow-md transition cursor-pointer flex items-center justify-center gap-1.5"
+                        >
+                          <UserPlus className="w-4 h-4 text-slate-950 shrink-0" />
+                          <span>สมัครสมาชิกสมาคมวิทยุสมัครเล่นสมิหลา</span>
+                        </button>
+                      </div>
+                    )}
 
                     {/* ความถี่สแตนด์บาย 3 อุปกรณ์ (วิทยุเครื่องดำ, POC Radio, วิทยุเครื่องแดง) */}
                     <div className="p-3 bg-slate-950/70 rounded-xl border border-slate-800 space-y-2.5">
@@ -583,27 +614,29 @@ export default function HeroSection({
                       </div>
                     )}
 
-                    {/* เอกสารสำคัญ: ใบเสร็จรับเงิน e-Receipt & หนังสือรับรองสมาชิก */}
-                    <div className="flex gap-2">
-                      <button
-                        onClick={onOpenReceipt}
-                        className="flex-1 py-2.5 px-3 bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-500 hover:to-teal-600 text-white font-semibold rounded-xl text-center text-xs transition cursor-pointer flex items-center justify-center gap-1.5 border border-emerald-500/50 shadow"
-                        title="เปิดดูและดาวน์โหลดใบเสร็จรับเงินอิเล็กทรอนิกส์ (e-Receipt)"
-                      >
-                        <Receipt className="w-3.5 h-3.5 text-emerald-300" />
-                        <span>ใบเสร็จรับเงิน (e-Receipt)</span>
-                      </button>
+                    {/* เอกสารสำคัญ: ใบเสร็จรับเงิน e-Receipt & หนังสือรับรองสมาชิก (แสดงเฉพาะผู้ที่เป็นสมาชิกสมาคมแล้ว) */}
+                    {!isWebsiteOnlyMember && (
+                      <div className="flex gap-2">
+                        <button
+                          onClick={onOpenReceipt}
+                          className="flex-1 py-2.5 px-3 bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-500 hover:to-teal-600 text-white font-semibold rounded-xl text-center text-xs transition cursor-pointer flex items-center justify-center gap-1.5 border border-emerald-500/50 shadow"
+                          title="เปิดดูและดาวน์โหลดใบเสร็จรับเงินอิเล็กทรอนิกส์ (e-Receipt)"
+                        >
+                          <Receipt className="w-3.5 h-3.5 text-emerald-300" />
+                          <span>ใบเสร็จรับเงิน (e-Receipt)</span>
+                        </button>
 
-                      {/* ดู/พิมพ์ หนังสือรับรองสมาชิก */}
-                      <button
-                        onClick={onOpenCertificate}
-                        className="flex-1 py-2.5 px-3 bg-sky-700 hover:bg-sky-600 text-white font-medium rounded-xl text-center text-xs transition cursor-pointer flex items-center justify-center gap-1.5 border border-sky-600 shadow"
-                        title="เปิดดูหนังสือรับรองสถานะการเป็นสมาชิก"
-                      >
-                        <FileText className="w-3.5 h-3.5" />
-                        <span>หนังสือรับรองสมาชิก</span>
-                      </button>
-                    </div>
+                        {/* ดู/พิมพ์ หนังสือรับรองสมาชิก */}
+                        <button
+                          onClick={onOpenCertificate}
+                          className="flex-1 py-2.5 px-3 bg-sky-700 hover:bg-sky-600 text-white font-medium rounded-xl text-center text-xs transition cursor-pointer flex items-center justify-center gap-1.5 border border-sky-600 shadow"
+                          title="เปิดดูหนังสือรับรองสถานะการเป็นสมาชิก"
+                        >
+                          <FileText className="w-3.5 h-3.5" />
+                          <span>หนังสือรับรองสมาชิก</span>
+                        </button>
+                      </div>
+                    )}
 
                     {/* ปุ่มแก้ไขข้อมูลส่วนตัว & ภาพโปรไฟล์ */}
                     <div>

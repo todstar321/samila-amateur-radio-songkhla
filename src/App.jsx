@@ -22,6 +22,10 @@ import MessageInboxModal from './components/MessageInboxModal';
 import MemberProfileModal from './components/MemberProfileModal';
 import LogoPreviewModal from './components/LogoPreviewModal';
 import EditProfileModal from './components/EditProfileModal';
+import WelcomeScreen from './components/WelcomeScreen';
+import WebsiteGateScreen from './components/WebsiteGateScreen';
+import WebsiteRegisterModal from './components/WebsiteRegisterModal';
+import AssociationPrepModal from './components/AssociationPrepModal';
 import { 
   defaultSettings, 
   defaultSectionThemes,
@@ -377,8 +381,13 @@ export default function App() {
     showToast(`ส่งข้อความหา ${newMsg.recipientCallsign} (${newMsg.recipientName}) เรียบร้อยแล้ว`);
   };
 
+  // Guest entry gate step when not logged in: 'welcome' (หน้าต้อนรับสมาคม) -> 'login' (หน้าเข้าสู่ระบบ / ลงทะเบียนเว็บไซต์)
+  const [gateStep, setGateStep] = useState('welcome');
+
   // Modal Visibility States
   const [isLoginOpen, setIsLoginOpen] = useState(false);
+  const [isWebsiteRegisterOpen, setIsWebsiteRegisterOpen] = useState(false);
+  const [isAssociationPrepOpen, setIsAssociationPrepOpen] = useState(false);
   const [isRegisterOpen, setIsRegisterOpen] = useState(false);
   const [isCertificateOpen, setIsCertificateOpen] = useState(false);
   const [isReceiptOpen, setIsReceiptOpen] = useState(false);
@@ -546,15 +555,17 @@ export default function App() {
   // Login handler
   const handleLoginSuccess = (user) => {
     setCurrentUser(user);
+    setActiveLandingTab('home');
     try {
       localStorage.setItem('samila_current_user', JSON.stringify(user));
     } catch (e) {
       console.error(e);
     }
-    showToast(`เข้าสู่ระบบสำเร็จ! ยินดีต้อนรับ ${user.callsign !== '-' ? user.callsign : ''} (${user.fullName})`);
+    const isWebOnly = user.accountType === 'website_member' || user.isAssociationMember === false || user.status === 'สมาชิกเว็บไซต์';
+    showToast(`เข้าสู่ระบบสำเร็จ! ยินดีต้อนรับ ${user.callsign && user.callsign !== '-' ? user.callsign + ' ' : ''}(${user.fullName})`);
 
-    // If member has no callsign yet (pending กสทช.), show prompt to update callsign!
-    if (!user.callsign || user.callsign === '-' || user.callsign === 'รอรับ Callsign') {
+    // Only prompt for callsign on official association members awaiting callsign (not website-only visitors)
+    if (!isWebOnly && (!user.callsign || user.callsign === '-' || user.callsign === 'รอรับ Callsign')) {
       setTimeout(() => {
         setIsCallsignPromptOpen(true);
       }, 700);
@@ -565,6 +576,7 @@ export default function App() {
   const handleLogout = () => {
     setCurrentUser(null);
     setCurrentView('landing');
+    setGateStep('welcome');
     try {
       localStorage.removeItem('samila_current_user');
     } catch (e) {
@@ -670,12 +682,37 @@ export default function App() {
     showToast("บันทึกข้อมูลช่องความถี่สแตนด์บาย 3 อุปกรณ์เรียบร้อยแล้ว");
   };
 
-  // Register success handler
+  // Website Member Register success handler (ฟรี - เข้าชมเว็บได้ทันที)
+  const handleWebsiteRegisterSuccess = (newWebMember) => {
+    const updated = [newWebMember, ...membersList];
+    handleUpdateMembersList(updated);
+    saveNewMemberToCentral(newWebMember).catch(() => {});
+    handleLoginSuccess(newWebMember);
+    showToast(`ลงทะเบียนเว็บไซต์เรียบร้อยแล้ว! ยินดีต้อนรับคุณ ${newWebMember.fullName}`);
+  };
+
+  // Association Member Register success handler (supports upgrading an existing website_member in-place)
   const handleRegisterSuccess = (newMember) => {
-    const updated = [newMember, ...membersList];
+    const cleanNewCitizen = String(newMember.citizenId || '').replace(/\D/g, '');
+    const existsIdx = membersList.findIndex(
+      (m) =>
+        (newMember.id && m.id === newMember.id) ||
+        (cleanNewCitizen && String(m.citizenId || '').replace(/\D/g, '') === cleanNewCitizen)
+    );
+    let updated;
+    if (existsIdx >= 0) {
+      updated = membersList.map((m, idx) => (idx === existsIdx ? { ...m, ...newMember } : m));
+    } else {
+      updated = [newMember, ...membersList];
+    }
     handleUpdateMembersList(updated);
     saveNewMemberToCentral(newMember).catch(() => {});
     handleLoginSuccess(newMember);
+  };
+
+  // Trigger Association Membership Prep Popup before opening the official form
+  const handleOpenAssociationApplyFlow = () => {
+    setIsAssociationPrepOpen(true);
   };
 
   // Update news list
@@ -735,6 +772,51 @@ export default function App() {
     );
   }
 
+  // ================= RENDER GUEST ENTRY GATE (หน้าต้อนรับ -> หน้าเข้าสู่ระบบ / ลงทะเบียนเว็บไซต์) =================
+  if (!currentUser) {
+    return (
+      <>
+        {gateStep === 'welcome' ? (
+          <WelcomeScreen
+            settings={settings}
+            onEnterWebsite={() => {
+              setGateStep('login');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+          />
+        ) : (
+          <WebsiteGateScreen
+            settings={settings}
+            membersList={membersList}
+            onLoginSuccess={handleLoginSuccess}
+            onOpenWebsiteRegister={() => setIsWebsiteRegisterOpen(true)}
+            onBackToWelcome={() => {
+              setGateStep('welcome');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+          />
+        )}
+
+        {/* Website Member Registration Modal (ฟรี ไม่มีค่าใช้จ่าย) */}
+        <WebsiteRegisterModal
+          isOpen={isWebsiteRegisterOpen}
+          onClose={() => setIsWebsiteRegisterOpen(false)}
+          onRegisterSuccess={handleWebsiteRegisterSuccess}
+          settings={settings}
+          membersList={membersList}
+        />
+
+        {/* Toast Notification */}
+        {toastMessage && (
+          <div className="fixed top-6 right-5 z-50 bg-slate-900 text-white px-5 py-3 rounded-xl shadow-2xl border border-sky-500/50 text-xs font-medium flex items-center gap-2.5 animate-in fade-in slide-in-from-top-4">
+            <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span>{toastMessage}</span>
+          </div>
+        )}
+      </>
+    );
+  }
+
   // ================= RENDER PUBLIC / MEMBER LANDING PAGE =================
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-800 font-sans selection:bg-sky-700 selection:text-white">
@@ -744,7 +826,7 @@ export default function App() {
         settings={settings}
         currentUser={currentUser}
         onOpenLogin={() => setIsLoginOpen(true)}
-        onOpenRegister={() => setIsRegisterOpen(true)}
+        onOpenRegister={handleOpenAssociationApplyFlow}
         onLogout={handleLogout}
         onOpenCustomizer={() => setIsAdminCustomizerOpen(true)}
         onNavigateToAdmin={() => handleOpenAdminView('all')}
@@ -770,7 +852,7 @@ export default function App() {
             currentUser={currentUser}
             onLoginSuccess={handleLoginSuccess}
             onLogout={handleLogout}
-            onOpenRegister={() => setIsRegisterOpen(true)}
+            onOpenRegister={handleOpenAssociationApplyFlow}
             onNavigateToAdmin={() => handleOpenAdminView('all')}
             onNavigateToPending={() => handleOpenAdminView('pending')}
             pendingCount={pendingMembersCount}
@@ -851,7 +933,7 @@ export default function App() {
         {activeLandingTab === 'services' && (
           <QuickServicesSection
             settings={settings}
-            onOpenRegister={() => setIsRegisterOpen(true)}
+            onOpenRegister={handleOpenAssociationApplyFlow}
             onCheckMemberClick={() => {
               if (currentUser) {
                 setActiveLandingTab('directory');
@@ -868,7 +950,7 @@ export default function App() {
           <ContactSection
             settings={settings}
             onOpenLogin={() => setIsLoginOpen(true)}
-            onOpenRegister={() => setIsRegisterOpen(true)}
+            onOpenRegister={handleOpenAssociationApplyFlow}
           />
         )}
       </main>
@@ -880,12 +962,24 @@ export default function App() {
       <LoginModal
         isOpen={isLoginOpen}
         settings={settings}
+        membersList={membersList}
         onClose={() => setIsLoginOpen(false)}
         onLoginSuccess={handleLoginSuccess}
         onOpenRegister={() => {
           setIsLoginOpen(false);
+          handleOpenAssociationApplyFlow();
+        }}
+      />
+
+      {/* Pre-Application Checklist Popup: สิ่งที่ท่านต้องเตรียมในการสมัครสมาชิกสมาคม */}
+      <AssociationPrepModal
+        isOpen={isAssociationPrepOpen}
+        onClose={() => setIsAssociationPrepOpen(false)}
+        onConfirmProceed={() => {
+          setIsAssociationPrepOpen(false);
           setIsRegisterOpen(true);
         }}
+        settings={settings}
       />
 
       <RegisterModal
@@ -895,6 +989,7 @@ export default function App() {
         defaultSettings={settings}
         onOpenReceipt={handleOpenReceiptModal}
         membersList={membersList}
+        currentUser={currentUser}
       />
 
       {/* Official Certificate Modal */}

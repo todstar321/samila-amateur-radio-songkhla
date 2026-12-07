@@ -10,10 +10,23 @@ import {
   FileImage,
   ShieldCheck
 } from 'lucide-react';
-import { sampleBackgrounds, defaultSettings } from '../data/mockData';
+import { sampleBackgrounds, defaultSettings, defaultSectionThemes, overlayThemes } from '../data/mockData';
 import AssociationLogo from './AssociationLogo';
 import DeveloperCredit from './DeveloperCredit';
 import AdminPinConfirmModal from './AdminPinConfirmModal';
+import { uploadToCloudinary } from '../utils/cloudinaryUtils';
+
+const ALL_PAGES_LIST = [
+  { id: 'welcome', label: 'หน้าต้อนรับสมาคม (Welcome)' },
+  { id: 'login', label: 'หน้าเข้าสู่ระบบ / ลงทะเบียนเว็บ' },
+  { id: 'hero', label: 'หน้าแรกหลังเข้าระบบ (Home)' },
+  { id: 'news', label: 'ข่าวสารและประกาศ' },
+  { id: 'repeaters', label: 'สถานีทวนสัญญาณ & ความถี่' },
+  { id: 'services', label: 'บริการสมาชิก' },
+  { id: 'directory', label: 'ค้นหาเพื่อนสมาชิก' },
+  { id: 'contact', label: 'ติดต่อสมาคม & ท้ายเว็บ' },
+  { id: 'admin', label: 'แผงควบคุมแอดมิน' },
+];
 
 export default function AdminCustomizerModal({ 
   isOpen, 
@@ -21,6 +34,18 @@ export default function AdminCustomizerModal({
   settings, 
   onSaveSettings 
 }) {
+  const [selectedSection, setSelectedSection] = useState('welcome');
+  const [sectionThemesData, setSectionThemesData] = useState(() => ({
+    ...defaultSectionThemes,
+    ...(settings.sectionThemes || {}),
+    hero: {
+      ...defaultSectionThemes.hero,
+      ...(settings.sectionThemes?.hero || {}),
+      bgUrl: settings.sectionThemes?.hero?.bgUrl || settings.heroBgUrl || defaultSectionThemes.hero.bgUrl,
+    }
+  }));
+  const [isUploadingBg, setIsUploadingBg] = useState(false);
+
   const [formData, setFormData] = useState({
     heroBgUrl: settings.heroBgUrl || "https://images.unsplash.com/photo-1518837695005-2083093ee35b?auto=format&fit=crop&w=2000&q=80",
     customLogoUrl: settings.customLogoUrl || '',
@@ -36,18 +61,44 @@ export default function AdminCustomizerModal({
 
   if (!isOpen) return null;
 
-  // Handle local background image upload (DataURL)
-  const handleBgFileUpload = (e) => {
+  const currentSecTheme = sectionThemesData[selectedSection] || defaultSectionThemes[selectedSection] || defaultSectionThemes.hero;
+
+  const updateCurrentSecTheme = (field, value) => {
+    setSectionThemesData(prev => ({
+      ...prev,
+      [selectedSection]: {
+        ...(prev[selectedSection] || defaultSectionThemes[selectedSection] || {}),
+        [field]: value
+      }
+    }));
+    if (selectedSection === 'hero') {
+      if (field === 'bgUrl') setFormData(prev => ({ ...prev, heroBgUrl: value }));
+      if (field === 'opacity') setFormData(prev => ({ ...prev, opacity: value }));
+    }
+  };
+
+  // Handle local background image upload (upload to Cloudinary for cross-device sync, fallback to DataURL)
+  const handleBgFileUpload = async (e) => {
     const file = e.target.files?.[0];
-    if (file) {
+    if (!file) return;
+    setIsUploadingBg(true);
+    try {
       const reader = new FileReader();
       reader.onload = (event) => {
-        setFormData(prev => ({
-          ...prev,
-          heroBgUrl: event.target?.result
-        }));
+        if (event.target?.result) {
+          updateCurrentSecTheme('bgUrl', event.target.result);
+        }
       };
       reader.readAsDataURL(file);
+
+      const cloudUrl = await uploadToCloudinary(file, { folder: 'samila_hs9as_backgrounds' });
+      if (typeof cloudUrl === 'string' && cloudUrl.startsWith('http')) {
+        updateCurrentSecTheme('bgUrl', cloudUrl);
+      }
+    } catch (err) {
+      console.warn('[AdminCustomizerModal] Background upload error:', err);
+    } finally {
+      setIsUploadingBg(false);
     }
   };
 
@@ -67,20 +118,22 @@ export default function AdminCustomizerModal({
   };
 
   const handleSelectPresetBg = (url) => {
-    setFormData(prev => ({ ...prev, heroBgUrl: url }));
+    updateCurrentSecTheme('bgUrl', url);
   };
 
   const handleResetDefaults = () => {
-    if (window.confirm("คุณต้องการรีเซ็ตภาพพื้นหลังและโลโก้กลับเป็นค่าเริ่มต้นหรือไม่?")) {
+    if (window.confirm("คุณต้องการรีเซ็ตภาพพื้นหลังทุกหน้าและโลโก้กลับเป็นค่าเริ่มต้นหรือไม่?")) {
       const reset = {
         heroBgUrl: defaultSettings.heroBgUrl,
         customLogoUrl: '',
         tagline: defaultSettings.tagline,
         officialCallsign: defaultSettings.officialCallsign,
         associationNameTh: defaultSettings.associationNameTh,
+        sectionThemes: defaultSectionThemes,
       };
-      setFormData(reset);
-      onSaveSettings(reset);
+      setSectionThemesData(defaultSectionThemes);
+      setFormData(prev => ({ ...prev, ...reset }));
+      onSaveSettings({ ...settings, ...reset });
     }
   };
 
@@ -90,18 +143,16 @@ export default function AdminCustomizerModal({
     setIsPinModalOpen(true);
   };
 
-  const handlePinConfirmed = async (confirmedPin) => {
+  const handlePinConfirmed = async () => {
+    const finalHeroBg = sectionThemesData.hero?.bgUrl || formData.heroBgUrl;
     onSaveSettings({
       ...settings,
       ...formData,
-      heroBgUrl: formData.heroBgUrl,
+      heroBgUrl: finalHeroBg,
       sectionThemes: {
+        ...defaultSectionThemes,
         ...(settings.sectionThemes || {}),
-        hero: {
-          ...(settings.sectionThemes?.hero || {}),
-          bgUrl: formData.heroBgUrl,
-          opacity: formData.opacity ?? 85
-        }
+        ...sectionThemesData,
       }
     });
     setSaveToast(true);
@@ -182,12 +233,36 @@ export default function AdminCustomizerModal({
         {/* Form Body */}
         <form onSubmit={handleSave} className="p-6 space-y-5 max-h-[65vh] overflow-y-auto">
           
-          {/* TAB 1: BACKGROUND */}
+          {/* TAB 1: BACKGROUND (รองรับทุกหน้าของเว็บไซต์) */}
           {activeTab === 'background' && (
             <div className="space-y-5">
+              {/* Page Selector */}
+              <div className="p-3.5 bg-sky-50 rounded-xl border border-sky-200 space-y-2">
+                <label className="block text-xs font-bold text-sky-950">
+                  เลือกหน้าที่ต้องการเปลี่ยนภาพพื้นหลัง (ปรับแยกได้ทุกหน้า):
+                </label>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                  {ALL_PAGES_LIST.map((pg) => (
+                    <button
+                      key={pg.id}
+                      type="button"
+                      onClick={() => setSelectedSection(pg.id)}
+                      className={`px-2.5 py-2 rounded-lg text-[11px] font-semibold text-left transition cursor-pointer border truncate ${
+                        selectedSection === pg.id
+                          ? 'bg-sky-700 text-white border-sky-700 shadow-xs'
+                          : 'bg-white text-slate-700 border-slate-200 hover:border-sky-400'
+                      }`}
+                      title={pg.label}
+                    >
+                      {pg.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <div>
                 <label className="block text-xs font-bold text-slate-800 mb-2">
-                  1. เลือกภาพพื้นหลังสวยงามที่เตรียมไว้ (Presets สำหรับสงขลาและวิทยุสื่อสาร):
+                  1. เลือกภาพพื้นหลังสวยงามที่เตรียมไว้ (สำหรับ: {ALL_PAGES_LIST.find(p => p.id === selectedSection)?.label}):
                 </label>
                 <div className="grid grid-cols-2 sm:grid-cols-2 gap-3">
                   {sampleBackgrounds.map((bg) => (
@@ -195,7 +270,7 @@ export default function AdminCustomizerModal({
                       key={bg.id}
                       onClick={() => handleSelectPresetBg(bg.url)}
                       className={`relative rounded-xl overflow-hidden cursor-pointer border-2 transition group h-28 ${
-                        formData.heroBgUrl === bg.url
+                        currentSecTheme.bgUrl === bg.url
                           ? 'border-sky-600 ring-2 ring-sky-400'
                           : 'border-slate-200 hover:border-slate-300'
                       }`}
@@ -208,7 +283,7 @@ export default function AdminCustomizerModal({
                       <div className="absolute inset-0 bg-gradient-to-t from-slate-900/90 via-slate-900/30 to-transparent p-2 flex flex-col justify-end">
                         <span className="text-[11px] font-medium text-white line-clamp-1">{bg.title}</span>
                       </div>
-                      {formData.heroBgUrl === bg.url && (
+                      {currentSecTheme.bgUrl === bg.url && (
                         <div className="absolute top-2 right-2 bg-sky-600 text-white rounded-full p-1 shadow">
                           <Check className="w-3.5 h-3.5" />
                         </div>
@@ -226,7 +301,7 @@ export default function AdminCustomizerModal({
                 <div className="flex items-center gap-3">
                   <label className="cursor-pointer inline-flex items-center gap-2 px-4 py-2 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-50 transition shadow-sm">
                     <Upload className="w-4 h-4 text-sky-600" />
-                    <span>เลือกไฟล์รูปภาพจากคอมฯ/มือถือ</span>
+                    <span>{isUploadingBg ? 'กำลังอัปโหลด...' : 'เลือกไฟล์รูปภาพจากคอมฯ/มือถือ'}</span>
                     <input 
                       type="file" 
                       accept="image/*" 
@@ -243,8 +318,8 @@ export default function AdminCustomizerModal({
                   </label>
                   <input
                     type="url"
-                    value={formData.heroBgUrl}
-                    onChange={(e) => setFormData(prev => ({ ...prev, heroBgUrl: e.target.value }))}
+                    value={currentSecTheme.bgUrl || ''}
+                    onChange={(e) => updateCurrentSecTheme('bgUrl', e.target.value)}
                     placeholder="https://example.com/image.jpg"
                     className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-mono outline-none focus:ring-2 focus:ring-sky-500"
                   />
@@ -257,17 +332,17 @@ export default function AdminCustomizerModal({
                   <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                     <span>3. ปรับระดับความคมชัด / โปร่งแสงของภาพพื้นหลัง:</span>
                     <span className="px-2 py-0.5 rounded-full bg-cyan-600 text-white font-mono text-xs font-bold">
-                      {formData.opacity}%
+                      {currentSecTheme.opacity ?? 80}%
                     </span>
                   </label>
                   <div className="flex items-center gap-1">
-                    {[50, 70, 85, 100].map(val => (
+                    {[40, 60, 80, 100].map(val => (
                       <button
                         key={val}
                         type="button"
-                        onClick={() => setFormData(prev => ({ ...prev, opacity: val }))}
+                        onClick={() => updateCurrentSecTheme('opacity', val)}
                         className={`px-2 py-0.5 rounded text-[10px] font-mono border ${
-                          formData.opacity === val ? 'bg-cyan-600 text-white border-cyan-600 font-bold' : 'bg-white text-slate-700 border-slate-300'
+                          (currentSecTheme.opacity ?? 80) === val ? 'bg-cyan-600 text-white border-cyan-600 font-bold' : 'bg-white text-slate-700 border-slate-300'
                         }`}
                       >
                         {val}%
@@ -277,28 +352,31 @@ export default function AdminCustomizerModal({
                 </div>
                 <input
                   type="range"
-                  min="20"
+                  min="10"
                   max="100"
                   step="5"
-                  value={formData.opacity}
-                  onChange={(e) => setFormData(prev => ({ ...prev, opacity: Number(e.target.value) }))}
+                  value={currentSecTheme.opacity ?? 80}
+                  onChange={(e) => updateCurrentSecTheme('opacity', Number(e.target.value))}
                   className="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-cyan-600"
                 />
               </div>
 
               {/* Live Preview */}
               <div>
-                <span className="text-xs font-bold text-slate-700 block mb-1">ตัวอย่างภาพพื้นหลังและระดับความโปร่งแสง:</span>
+                <span className="text-xs font-bold text-slate-700 block mb-1">ตัวอย่างภาพพื้นหลัง ({ALL_PAGES_LIST.find(p => p.id === selectedSection)?.label}):</span>
                 <div 
-                  className="h-32 rounded-xl bg-cover bg-center border border-slate-200 relative overflow-hidden flex items-center justify-center"
-                  style={{ 
-                    backgroundImage: `url('${formData.heroBgUrl}')`,
-                    opacity: formData.opacity / 100
-                  }}
+                  className="h-32 rounded-xl bg-cover bg-center border border-slate-200 relative overflow-hidden flex items-center justify-center bg-slate-900"
                 >
+                  <div
+                    className="absolute inset-0 bg-cover bg-center"
+                    style={{ 
+                      backgroundImage: `url('${currentSecTheme.bgUrl || ''}')`,
+                      opacity: (currentSecTheme.opacity ?? 80) / 100
+                    }}
+                  />
                   <div className="absolute inset-0 bg-[#012038]/50"></div>
                   <span className="relative z-10 text-xs font-bold text-white px-3 py-1 bg-black/60 rounded-lg shadow font-mono">
-                    ตัวอย่างจริง: โปร่งแสง {formData.opacity}% บนหน้าแรก
+                    ตัวอย่างจริง: โปร่งแสง {currentSecTheme.opacity ?? 80}%
                   </span>
                 </div>
               </div>

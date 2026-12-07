@@ -626,7 +626,14 @@ export async function sendNewApplicationToTelegram(memberData, customConfig = nu
   const callsignDetail = m.callsignType === 'has' 
     ? (m.callsignSubStatus === 'expired' ? `${m.callsign} (นามเรียกขานขาดอายุแล้ว)` : `${m.callsign} (นามเรียกขานปัจจุบัน)`)
     : 'สมัครเพื่อขอรับสัญญาณเรียกขาน (สอบผ่านแล้ว/ครั้งแรก)';
-  const feeText = (m.memberType || '').includes('ตลอดชีพ') ? '2,500 บาท (ตลอดชีพ)' : '500 บาท (5 ปี)';
+  const rawTypeStr = String(m.memberType || '');
+  const feeText = rawTypeStr.includes('ตลอดชีพ')
+    ? '2,500 บาท (ตลอดชีพ)'
+    : rawTypeStr.includes('กิตติมศักดิ์')
+      ? 'ฟรี (กิตติมศักดิ์)'
+      : rawTypeStr.includes('องค์กร')
+        ? 'ฟรี (องค์กรวิทยุสมัครเล่น)'
+        : '500 บาท (5 ปี)';
   const receiptInfo = getCurrentReceiptInfo();
 
   // 1. Text Announcement
@@ -744,34 +751,42 @@ export async function sendNewApplicationToTelegram(memberData, customConfig = nu
     console.warn('App form render error:', e);
   }
 
-  // 3. ATTACHED APPLICANT EVIDENCE (รูปถ่าย, สำเนาบัตรประชาชน, ทะเบียนบ้าน, สลิปโอนเงิน)
+  // 3. ATTACHED APPLICANT EVIDENCE (ส่งเฉพาะภาพที่มีการแนบจริงเท่านั้น — ไม่สร้างเอกสารจำลองหรือสำเนาทะเบียนบ้านปลอม)
+  // ลำดับเอกสาร:
+  // 01_ใบเสร็จรับเงิน (e-Receipt)
+  // 02_ใบสมัครสมาชิกสมาคม (แบบคำขอทางการ)
+  // 03_รูปถ่ายหน้าตรง 1-2 นิ้ว (เฉพาะกรณีแนบจริง)
+  // 04_สำเนาบัตรประจำตัวประชาชน (เฉพาะกรณีแนบจริง)
+  // 05_สลิปหลักฐานการโอนเงิน (เฉพาะกรณีแนบจริง)
   const evidenceList = [];
 
-  // 3.1 Photo Avatar (1-2 inch)
-  let avatarBlob = null;
-  const rawAvatar = m.avatarDataUrl || m.avatar;
-  if (rawAvatar) {
-    if (typeof rawAvatar === 'string' && (rawAvatar.startsWith('data:') || rawAvatar.startsWith('blob:'))) {
-      avatarBlob = await dataUrlToBlob(rawAvatar);
-    } else if (typeof rawAvatar === 'string' && rawAvatar.startsWith('http')) {
+  // Helper to resolve a genuinely attached image into a Blob (returns null if not attached — never fabricates placeholders)
+  const resolveRealAttachedBlob = async (rawSource) => {
+    if (!rawSource) return null;
+    if (rawSource instanceof Blob) return rawSource;
+    if (typeof rawSource !== 'string') return null;
+    const trimmed = rawSource.trim();
+    if (!trimmed) return null;
+    // Ignore default Unsplash stock avatar placeholder
+    if (trimmed.includes('images.unsplash.com/photo-1534528741775')) return null;
+
+    if (trimmed.startsWith('data:') || trimmed.startsWith('blob:')) {
+      return await dataUrlToBlob(trimmed);
+    }
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
       try {
-        const resp = await fetch(rawAvatar);
-        if (resp.ok) avatarBlob = await resp.blob();
+        const resp = await fetch(trimmed);
+        if (resp.ok) return await resp.blob();
       } catch (err) {
-        console.warn('Avatar remote fetch error:', err);
+        console.warn('[Telegram] Remote evidence fetch error:', err);
       }
-    } else if (rawAvatar instanceof Blob) {
-      avatarBlob = rawAvatar;
+      return trimmed; // fallback to remote URL for Telegram sendPhoto
     }
-  }
-  if (!avatarBlob) {
-    try {
-      const badgeSvg = generateAvatarBadgeSvg(m);
-      avatarBlob = await svgToPngBlob(badgeSvg, 800, 1000, 'image/jpeg');
-    } catch (e) {
-      console.warn('Avatar badge render error:', e);
-    }
-  }
+    return null;
+  };
+
+  // 3.1 03_รูปถ่ายหน้าตรง 1-2 นิ้ว (เฉพาะที่มีการแนบจริง)
+  const avatarBlob = await resolveRealAttachedBlob(m.avatarDataUrl || m.avatar);
   if (avatarBlob) {
     evidenceList.push({
       blob: avatarBlob,
@@ -780,31 +795,8 @@ export async function sendNewApplicationToTelegram(memberData, customConfig = nu
     });
   }
 
-  // 3.2 Citizen ID Card Slip (ดึงข้อมูลจริง หรือใช้ SVG จำลอง)
-  let idCardBlob = null;
-  const rawIdCard = m.idCardDataUrl || m.idCardSlip;
-  if (rawIdCard) {
-    if (typeof rawIdCard === 'string' && (rawIdCard.startsWith('data:') || rawIdCard.startsWith('blob:'))) {
-      idCardBlob = await dataUrlToBlob(rawIdCard);
-    } else if (typeof rawIdCard === 'string' && rawIdCard.startsWith('http')) {
-      try {
-        const resp = await fetch(rawIdCard);
-        if (resp.ok) idCardBlob = await resp.blob();
-      } catch (err) {
-        console.warn('ID Card remote fetch error:', err);
-      }
-    } else if (rawIdCard instanceof Blob) {
-      idCardBlob = rawIdCard;
-    }
-  }
-  if (!idCardBlob) {
-    try {
-      const idCardSvg = generateCitizenIdCardSvg(m);
-      idCardBlob = await svgToPngBlob(idCardSvg, 1200, 750, 'image/jpeg');
-    } catch (e) {
-      console.warn('ID Card render error:', e);
-    }
-  }
+  // 3.2 04_สำเนาบัตรประจำตัวประชาชน (เฉพาะที่มีการแนบจริง)
+  const idCardBlob = await resolveRealAttachedBlob(m.idCardDataUrl || m.idCardSlip);
   if (idCardBlob) {
     evidenceList.push({
       blob: idCardBlob,
@@ -813,73 +805,17 @@ export async function sendNewApplicationToTelegram(memberData, customConfig = nu
     });
   }
 
-  // 3.3 House Registration Slip (ดึงข้อมูลจริง หรือใช้ SVG จำลอง)
-  let houseBlob = null;
-  const rawHouse = m.houseDataUrl || m.houseSlip;
-  if (rawHouse) {
-    if (typeof rawHouse === 'string' && (rawHouse.startsWith('data:') || rawHouse.startsWith('blob:'))) {
-      houseBlob = await dataUrlToBlob(rawHouse);
-    } else if (typeof rawHouse === 'string' && rawHouse.startsWith('http')) {
-      try {
-        const resp = await fetch(rawHouse);
-        if (resp.ok) houseBlob = await resp.blob();
-      } catch (err) {
-        console.warn('House reg remote fetch error:', err);
-      }
-    } else if (rawHouse instanceof Blob) {
-      houseBlob = rawHouse;
-    }
-  }
-  if (!houseBlob) {
-    try {
-      const houseSvg = generateHouseRegistrationSvg(m);
-      houseBlob = await svgToPngBlob(houseSvg, 1200, 975, 'image/jpeg');
-    } catch (e) {
-      console.warn('House reg render error:', e);
-    }
-  }
-  if (houseBlob) {
-    evidenceList.push({
-      blob: houseBlob,
-      filename: `05_สำเนาทะเบียนบ้าน_${m.fullName}.jpg`,
-      caption: `🏠 <b>05_สำเนาทะเบียนบ้าน (ท.ร.14)</b>\n• ผู้สมัครสมาชิก: ${escapeHtml(m.fullName)}\n• ที่อยู่: ${escapeHtml(m.registeredAddress || m.currentAddress || '-')}`
-    });
-  }
-
-  // 3.4 Bank Transfer Slip (ดึงข้อมูลจริง หรือใช้ SVG จำลอง)
-  let transferBlob = null;
-  const rawSlip = m.slipDataUrl || m.transferSlip;
-  if (rawSlip) {
-    if (typeof rawSlip === 'string' && (rawSlip.startsWith('data:') || rawSlip.startsWith('blob:'))) {
-      transferBlob = await dataUrlToBlob(rawSlip);
-    } else if (typeof rawSlip === 'string' && rawSlip.startsWith('http')) {
-      try {
-        const resp = await fetch(rawSlip);
-        if (resp.ok) transferBlob = await resp.blob();
-      } catch (err) {
-        console.warn('Bank slip remote fetch error:', err);
-      }
-    } else if (rawSlip instanceof Blob) {
-      transferBlob = rawSlip;
-    }
-  }
-  if (!transferBlob) {
-    try {
-      const slipSvg = generateBankSlipSvg(m);
-      transferBlob = await svgToPngBlob(slipSvg, 900, 1275, 'image/jpeg');
-    } catch (e) {
-      console.warn('Bank slip render error:', e);
-    }
-  }
+  // 3.3 05_สลิปหลักฐานการโอนเงิน (เฉพาะที่มีการแนบจริง — ไม่มี 5_สำเนาทะเบียนบ้าน ท.ร.14 ที่สร้างขึ้นเอง)
+  const transferBlob = await resolveRealAttachedBlob(m.slipDataUrl || m.transferSlip);
   if (transferBlob) {
     evidenceList.push({
       blob: transferBlob,
-      filename: `06_สลิปโอนเงิน_${m.fullName}.jpg`,
-      caption: `💸 <b>06_สลิปหลักฐานการโอนเงิน</b>\n• ผู้สมัครสมาชิก: ${escapeHtml(m.fullName)}\n• ยอดเงินโอน: ${escapeHtml(feeText)}`
+      filename: `05_สลิปโอนเงิน_${m.fullName}.jpg`,
+      caption: `💸 <b>05_สลิปหลักฐานการโอนเงิน</b>\n• ผู้สมัครสมาชิก: ${escapeHtml(m.fullName)}\n• ยอดเงินโอน: ${escapeHtml(feeText)}`
     });
   }
 
-  // Send all documents as distinct individual photos with dedicated captions (ลำดับ 01 ถึง 06 ครบถ้วน)
+  // Send only official documents (01-02) + genuinely attached applicant evidence (03-05)
   const allPhotosToSend = [...officialDocsList, ...evidenceList];
   for (let i = 0; i < allPhotosToSend.length; i++) {
     const item = allPhotosToSend[i];

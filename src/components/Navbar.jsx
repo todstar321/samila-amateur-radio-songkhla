@@ -20,7 +20,9 @@ import {
   Cpu,
   Users,
   MessageSquare,
-  Edit3
+  Edit3,
+  UserPlus,
+  Clock
 } from 'lucide-react';
 
 export default function Navbar({ 
@@ -46,6 +48,12 @@ export default function Navbar({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [userDropdownOpen, setUserDropdownOpen] = useState(false);
 
+  const isWebsiteOnlyMember = Boolean(
+    currentUser && (currentUser.accountType === 'website_member' || currentUser.isAssociationMember === false || currentUser.status === 'สมาชิกเว็บไซต์')
+  );
+  const isPendingAssociation = Boolean(currentUser && currentUser.status === 'รอตรวจสอบ');
+  const showApplyAssociationBtn = Boolean(currentUser && (isWebsiteOnlyMember || currentUser.role === 'admin'));
+
   const handleTabClick = (tabId) => {
     if (onSelectTab) {
       onSelectTab(tabId);
@@ -65,17 +73,17 @@ export default function Navbar({
           <div className="absolute -bottom-8 right-1/4 w-72 h-20 bg-sky-300/15 rounded-full blur-2xl" />
         </div>
 
-        <div className="max-w-7xl mx-auto flex items-center justify-between relative z-10">
+        <div className="max-w-7xl mx-auto flex items-center justify-between gap-3 relative z-10">
           
           {/* Logo & Association Titles */}
-          <div className="flex items-center min-w-0">
-            <a href="#" className="flex items-center gap-2.5 sm:gap-3.5 group focus:outline-none min-w-0">
+          <div className="flex items-center min-w-0 flex-1">
+            <a href="#" className="flex items-center gap-2.5 sm:gap-3 group focus:outline-none min-w-0 max-w-full">
               <AssociationLogo customUrl={settings.customLogoUrl} className="w-10 h-10 sm:w-12 sm:h-12 shrink-0 shadow-md rounded-full" />
               <div className="flex flex-col min-w-0">
-                <span className="text-[clamp(11px,2.9vw,20px)] font-bold tracking-tight text-white group-hover:text-cyan-200 transition leading-tight whitespace-nowrap drop-shadow-sm">
+                <span className="text-[clamp(11px,2.2vw,19px)] font-bold tracking-tight text-white group-hover:text-cyan-200 transition leading-tight truncate drop-shadow-sm">
                   {settings.associationNameTh}
                 </span>
-                <span className="text-[9.5px] sm:text-xs text-cyan-100/90 font-light tracking-wide truncate max-w-[200px] sm:max-w-md">
+                <span className="text-[9.5px] sm:text-xs text-cyan-100/90 font-light tracking-wide truncate max-w-[200px] sm:max-w-sm lg:max-w-md">
                   {settings.associationNameEn}
                 </span>
               </div>
@@ -144,6 +152,29 @@ export default function Navbar({
                   )}
                 </button>
 
+                {/* ปุ่มสมัครสมาชิกสมาคม (อยู่ด้านบนขวา ก่อนถึงข้อมูลชื่อผู้สมัคร ตามความต้องการ) */}
+                {showApplyAssociationBtn && (
+                  <button
+                    type="button"
+                    onClick={onOpenRegister}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-gradient-to-r from-emerald-500 via-teal-500 to-emerald-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-extrabold rounded-xl text-xs shadow-md hover:shadow-[0_0_16px_rgba(16,185,129,0.45)] transition cursor-pointer border border-emerald-200/70 whitespace-nowrap"
+                    title="สมัครสมาชิกสมาคมวิทยุสมัครเล่นสมิหลาจังหวัดสงขลา"
+                  >
+                    <UserPlus className="w-3.5 h-3.5 text-slate-950 shrink-0" />
+                    <span>สมัครสมาชิกสมาคม</span>
+                  </button>
+                )}
+
+                {!showApplyAssociationBtn && isPendingAssociation && (
+                  <span
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-500/20 text-amber-200 border border-amber-400/50 rounded-xl text-xs font-semibold whitespace-nowrap"
+                    title="ใบสมัครสมาชิกสมาคมของท่านอยู่ระหว่างการตรวจสอบ"
+                  >
+                    <Clock className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                    <span className="hidden lg:inline">รอตรวจสมัครสมาคม</span>
+                  </span>
+                )}
+
                 <div className="relative">
                   <button
                     onClick={() => setUserDropdownOpen(!userDropdownOpen)}
@@ -155,9 +186,15 @@ export default function Navbar({
                       className="w-8 h-8 rounded-lg object-cover border border-cyan-400/70"
                     />
                     <div className="text-left hidden md:block max-w-[210px]">
-                      {/* บรรทัดที่ 1: Callsign / รหัส DE (กรณีมี DE ให้ใส่ด้วย) */}
+                      {/* บรรทัดที่ 1: Callsign / รหัส DE หรือ สถานะสมาชิกเว็บ */}
                       <div className="text-xs font-bold font-mono text-amber-300 flex items-center gap-1 leading-tight">
-                        <span>{currentUser.callsign !== '-' ? currentUser.callsign : 'รอ Callsign'}</span>
+                        <span>
+                          {currentUser.callsign && currentUser.callsign !== '-'
+                            ? currentUser.callsign
+                            : isWebsiteOnlyMember
+                              ? 'สมาชิกเว็บ'
+                              : 'รอ Callsign'}
+                        </span>
                         {currentUser.deNetworkCode && (
                           <span className="text-cyan-300 font-semibold font-mono">/ {currentUser.deNetworkCode}</span>
                         )}
@@ -185,13 +222,21 @@ export default function Navbar({
                           <p className="text-[10px] text-cyan-300 font-semibold tracking-wide uppercase">ข้อมูลบัญชีผู้ใช้งาน</p>
                           <p className="text-sm font-bold text-white mt-0.5 truncate">{currentUser.fullName}</p>
                           <p className="text-xs font-mono text-amber-300 font-bold mt-0.5">
-                            Callsign: {currentUser.callsign !== '-' ? currentUser.callsign : 'รอขอรับ (กสทช.)'}
+                            Callsign: {currentUser.callsign && currentUser.callsign !== '-' ? currentUser.callsign : (isWebsiteOnlyMember ? 'ยังไม่ได้ระบุ' : 'รอขอรับ (กสทช.)')}
                           </p>
                           <div className="flex items-center gap-2 mt-1.5 flex-wrap">
-                            <span className="text-xs text-sky-300 font-mono">รหัสสมาชิก: {currentUser.memberId || '30001'}</span>
-                            <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                              {currentUser.status === 'อนุมัติแล้ว' ? 'อนุมัติแล้ว' : 'รอตรวจสอบ'}
-                            </span>
+                            {isWebsiteOnlyMember ? (
+                              <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold bg-sky-500/20 text-sky-300 border border-sky-400/40">
+                                สมาชิกเว็บไซต์ (ยังไม่สมัครสมาคม)
+                              </span>
+                            ) : (
+                              <>
+                                <span className="text-xs text-sky-300 font-mono">รหัสสมาชิก: {currentUser.memberId || '-'}</span>
+                                <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                                  {currentUser.status === 'อนุมัติแล้ว' ? 'อนุมัติแล้ว' : 'รอตรวจสอบ'}
+                                </span>
+                              </>
+                            )}
                           </div>
                           {currentUser.deNetworkCode && (
                             <p className="text-[11px] font-mono text-cyan-300 mt-1">
@@ -201,6 +246,18 @@ export default function Navbar({
                         </div>
 
                         <div className="py-1">
+                          {isWebsiteOnlyMember && (
+                            <button
+                              onClick={() => {
+                                setUserDropdownOpen(false);
+                                if (onOpenRegister) onOpenRegister();
+                              }}
+                              className="w-full text-left px-4 py-2.5 text-xs bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 flex items-center gap-2 cursor-pointer font-bold"
+                            >
+                              <UserPlus className="w-4 h-4 text-emerald-400" />
+                              <span>สมัครสมาชิกสมาคมวิทยุสมัครเล่นสมิหลา</span>
+                            </button>
+                          )}
                           {/* Edit Profile */}
                           <button
                             onClick={() => {
@@ -284,7 +341,7 @@ export default function Navbar({
           </div>
 
           {/* Mobile Buttons */}
-          <div className="flex sm:hidden items-center space-x-2">
+          <div className="flex sm:hidden items-center space-x-1.5">
             {!currentUser ? (
               <button
                 onClick={onOpenLogin}
@@ -293,19 +350,34 @@ export default function Navbar({
                 เข้าสู่ระบบ
               </button>
             ) : (
-              <div className="relative">
-                <button
-                  onClick={() => setUserDropdownOpen(!userDropdownOpen)}
-                  className="px-2.5 py-1 bg-[#012038] hover:bg-[#012b4a] text-amber-300 font-mono font-bold text-xs rounded-lg border border-cyan-400/60 flex items-center gap-1.5 shadow-sm"
-                >
-                  <img 
-                    src={currentUser.avatar || "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80"}
-                    alt="avatar"
-                    className="w-5 h-5 rounded-md object-cover border border-cyan-400/70"
-                  />
-                  <span className="truncate max-w-[85px]">{currentUser.callsign !== '-' ? currentUser.callsign : 'รอ Callsign'}</span>
-                  <ChevronDown className="w-3.5 h-3.5 text-slate-300" />
-                </button>
+              <>
+                {showApplyAssociationBtn && (
+                  <button
+                    type="button"
+                    onClick={onOpenRegister}
+                    className="px-2 py-1 bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 font-extrabold text-[10.5px] rounded-lg border border-emerald-200/70 flex items-center gap-1 shadow-sm whitespace-nowrap cursor-pointer"
+                    title="สมัครสมาชิกสมาคม"
+                  >
+                    <UserPlus className="w-3 h-3 shrink-0" />
+                    <span>สมัครสมาคม</span>
+                  </button>
+                )}
+
+                <div className="relative">
+                  <button
+                    onClick={() => setUserDropdownOpen(!userDropdownOpen)}
+                    className="px-2 py-1 bg-[#012038] hover:bg-[#012b4a] text-amber-300 font-mono font-bold text-xs rounded-lg border border-cyan-400/60 flex items-center gap-1.5 shadow-sm"
+                  >
+                    <img 
+                      src={currentUser.avatar || "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80"}
+                      alt="avatar"
+                      className="w-5 h-5 rounded-md object-cover border border-cyan-400/70"
+                    />
+                    <span className="truncate max-w-[70px]">
+                      {currentUser.callsign && currentUser.callsign !== '-' ? currentUser.callsign : (isWebsiteOnlyMember ? 'เว็บ' : 'รอ Callsign')}
+                    </span>
+                    <ChevronDown className="w-3.5 h-3.5 text-slate-300" />
+                  </button>
 
                 {/* Mobile Dropdown Menu */}
                 {userDropdownOpen && (
@@ -403,7 +475,8 @@ export default function Navbar({
                     </div>
                   </>
                 )}
-              </div>
+                </div>
+              </>
             )}
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
@@ -664,12 +737,25 @@ export default function Navbar({
                 <div className="p-3 bg-slate-800 rounded-lg">
                   <p className="text-xs text-slate-400">ผู้ใช้งานปัจจุบัน:</p>
                   <p className="text-sm font-bold font-mono text-amber-300">
-                    {currentUser.callsign !== '-' ? currentUser.callsign : 'รอ Callsign'}
+                    {currentUser.callsign && currentUser.callsign !== '-' ? currentUser.callsign : (isWebsiteOnlyMember ? 'สมาชิกเว็บไซต์' : 'รอ Callsign')}
                     {currentUser.deNetworkCode ? ` / ${currentUser.deNetworkCode}` : ''}
                   </p>
                   <p className="text-xs font-medium text-white">{currentUser.fullName}</p>
                   <p className="text-xs text-sky-400">{currentUser.memberType}</p>
                 </div>
+
+                {showApplyAssociationBtn && (
+                  <button
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      if (onOpenRegister) onOpenRegister();
+                    }}
+                    className="w-full flex items-center justify-center gap-2 py-2.5 text-xs font-extrabold text-slate-950 bg-gradient-to-r from-emerald-400 to-teal-400 rounded-lg shadow-md cursor-pointer"
+                  >
+                    <UserPlus className="w-4 h-4 text-slate-950" />
+                    <span>สมัครสมาชิกสมาคมวิทยุสมัครเล่นสมิหลา</span>
+                  </button>
+                )}
 
                 {/* Mobile Message Inbox Button */}
                 <button

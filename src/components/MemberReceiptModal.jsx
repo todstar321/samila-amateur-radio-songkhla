@@ -342,10 +342,10 @@ export default function MemberReceiptModal({
         {/* ================= AUTHENTIC PHYSICAL RECEIPT BODY ================= */}
         <div 
           ref={printRef}
-          className="p-4 sm:p-6 bg-slate-100/70 text-slate-900 font-sans overflow-y-auto flex-1 print:p-0 print:overflow-visible relative flex justify-center items-center"
+          className="p-3 sm:p-6 bg-slate-100/80 text-slate-900 font-sans overflow-y-auto flex-1 min-h-0 print:p-0 print:overflow-visible relative"
         >
           <div 
-            className="w-full max-w-[640px] bg-white rounded-xl shadow-xl border border-slate-300 overflow-hidden print:border-none print:shadow-none print:max-w-none flex justify-center"
+            className="w-full max-w-[600px] mx-auto bg-white rounded-xl shadow-xl border border-slate-300 overflow-hidden print:border-none print:shadow-none print:max-w-none [&>svg]:w-full [&>svg]:h-auto [&>svg]:block"
             dangerouslySetInnerHTML={{ __html: receiptSvg }}
           />
         </div>

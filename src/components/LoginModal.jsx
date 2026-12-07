@@ -4,7 +4,7 @@ import AssociationLogo from './AssociationLogo';
 import DeveloperCredit from './DeveloperCredit';
 import { demoAccounts } from '../data/mockData';
 
-export default function LoginModal({ isOpen, onClose, onLoginSuccess, onOpenRegister, settings }) {
+export default function LoginModal({ isOpen, onClose, onLoginSuccess, onOpenRegister, settings, membersList = [] }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -17,62 +17,63 @@ export default function LoginModal({ isOpen, onClose, onLoginSuccess, onOpenRegi
     setErrorMsg('');
 
     const cleanInput = username.trim();
-    const cleanPass = password.trim();
+    const cleanInputDigits = cleanInput.replace(/\D/g, '');
+    const cleanPass = password.trim().replace(/\D/g, '');
 
     if (!cleanInput || !cleanPass) {
-      setErrorMsg('กรุณากรอกสัญญาณเรียกขาน หรือ เบอร์โทรศัพท์ และรหัสผ่าน');
+      setErrorMsg('กรุณากรอกเบอร์โทรศัพท์ หรือ นามเรียกขาน และรหัสผ่าน (เลขท้ายบัตรประชาชน 4 ตัว)');
       return;
     }
 
-    // Check against demo accounts or accept valid mock
-    const found = demoAccounts.find(
-      (acc) =>
-        acc.callsign.toUpperCase() === cleanInput.toUpperCase() ||
-        acc.username.toLowerCase() === cleanInput.toLowerCase() ||
-        acc.phone.replace(/\D/g, '') === cleanInput.replace(/\D/g, '') ||
-        acc.citizenId.replace(/\D/g, '') === cleanInput.replace(/\D/g, '')
-    );
+    if (cleanPass.length !== 4) {
+      setErrorMsg('รหัสผ่านคือเลขบัตรประชาชน 4 ตัวท้าย');
+      return;
+    }
+
+    // Check against live membersList + demoAccounts
+    const combinedAccounts = [...membersList];
+    demoAccounts.forEach((acc) => {
+      const exists = combinedAccounts.some(
+        (m) =>
+          (acc.id && m.id === acc.id) ||
+          (acc.citizenId && m.citizenId && String(m.citizenId).replace(/\D/g, '') === String(acc.citizenId).replace(/\D/g, ''))
+      );
+      if (!exists) combinedAccounts.push(acc);
+    });
+
+    const found = combinedAccounts.find((acc) => {
+      const accCallsign = String(acc.callsign || '').trim().toUpperCase();
+      const accUsername = String(acc.username || '').trim().toLowerCase();
+      const accPhoneDigits = String(acc.phone || '').replace(/\D/g, '');
+      const accCitizenDigits = String(acc.citizenId || '').replace(/\D/g, '');
+
+      const matchCallsign = accCallsign && accCallsign !== '-' && accCallsign === cleanInput.toUpperCase();
+      const matchUsername = accUsername && accUsername === cleanInput.toLowerCase();
+      const matchPhone = cleanInputDigits.length >= 9 && accPhoneDigits && accPhoneDigits === cleanInputDigits;
+      const matchCitizen = cleanInputDigits.length === 13 && accCitizenDigits && accCitizenDigits === cleanInputDigits;
+      return matchCallsign || matchUsername || matchPhone || matchCitizen;
+    });
 
     if (found) {
+      const foundCitizenDigits = String(found.citizenId || '').replace(/\D/g, '');
+      const expectedLast4 = String(found.last4Id || (foundCitizenDigits.length >= 4 ? foundCitizenDigits.slice(-4) : '')).trim();
+      const isOwnerAccount = found.callsign === 'E26ECG' || found.isSuperAdmin;
+
       if (
-        found.last4Id === cleanPass || 
-        cleanPass === '1234' || 
-        cleanPass === '5532' || 
-        cleanPass === '9999' ||
-        found.citizenId.endsWith(cleanPass)
+        (expectedLast4 && expectedLast4 === cleanPass) ||
+        (foundCitizenDigits && foundCitizenDigits.endsWith(cleanPass)) ||
+        (isOwnerAccount && cleanPass === '5532')
       ) {
         onLoginSuccess(found);
         onClose();
         return;
       } else {
-        setErrorMsg(`รหัสผ่านเลขท้ายบัตรไม่ถูกต้อง (สำหรับ ${found.callsign} ลองเลข ${found.last4Id})`);
+        setErrorMsg('รหัสผ่านไม่ถูกต้อง กรุณากรอกเลขบัตรประชาชน 4 ตัวท้ายของท่าน');
         return;
       }
     }
 
-    // Allow mock fallback login
-    if (cleanPass.length === 4) {
-      const isCallsign = /^[A-Z0-9]{4,8}$/i.test(cleanInput);
-      const customUser = {
-        username: cleanInput.toLowerCase(),
-        callsign: isCallsign ? cleanInput.toUpperCase() : '-',
-        fullName: isCallsign ? `สมาชิก ${cleanInput.toUpperCase()}` : `สมาชิกเบอร์ ${cleanInput}`,
-        memberId: `369${Math.floor(100 + Math.random() * 900)}`,
-        memberType: 'สมาชิกสามัญ 5 ปี',
-        startDate: '16 พ.ย. 2569',
-        endDate: '15 พ.ย. 2574',
-        registeredAddress: 'อ.เมืองสงขลา จ.สงขลา 90000',
-        phone: cleanInput,
-        deNetworkCode: null,
-        role: 'member',
-        avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=300&q=80',
-        joinDate: '19 พ.ย. 2569',
-      };
-      onLoginSuccess(customUser);
-      onClose();
-    } else {
-      setErrorMsg('รหัสผ่านเริ่มต้นคือเลขท้ายบัตรประชาชน 4 หลัก');
-    }
+    setErrorMsg('ไม่พบข้อมูลผู้ใช้งานนี้ในระบบ กรุณาลงทะเบียนเว็บไซต์ก่อนเข้าสู่ระบบ');
   };
 
   const handleQuickLogin = (account) => {
