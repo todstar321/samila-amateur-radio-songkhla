@@ -1043,7 +1043,7 @@ export default function RegisterModal({
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <label className={`p-3.5 rounded-lg border-2 flex items-start gap-2.5 cursor-pointer transition ${
                               callsignSubStatus === 'current'
-                                ? 'bg-white border-sky-700 text-slate-900 font-bold shadow-xs'
+                                ? 'bg-emerald-50/60 border-emerald-600 text-slate-900 font-bold shadow-xs'
                                 : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100/60'
                             }`}>
                               <input
@@ -1052,17 +1052,19 @@ export default function RegisterModal({
                                 value="current"
                                 checked={callsignSubStatus === 'current'}
                                 onChange={() => setCallsignSubStatus('current')}
-                                className="w-4 h-4 mt-0.5 text-sky-700 focus:ring-sky-600"
+                                className="w-4 h-4 mt-0.5 text-emerald-600 focus:ring-emerald-500"
                               />
                               <div>
-                                <span className="block text-sm font-bold">นามเรียกขานปัจจุบัน</span>
+                                <span className="block text-sm font-bold">
+                                  นามเรียกขาน<span className="text-emerald-600">ปัจจุบัน</span>
+                                </span>
                                 <span className="block text-xs text-slate-600 font-normal">กรณีใช้งานปกติ ยังไม่ขาดอายุ</span>
                               </div>
                             </label>
 
                             <label className={`p-3.5 rounded-lg border-2 flex items-start gap-2.5 cursor-pointer transition ${
                               callsignSubStatus === 'expired'
-                                ? 'bg-amber-50/70 border-amber-600 text-amber-950 font-bold shadow-xs'
+                                ? 'bg-rose-50/70 border-rose-600 text-rose-950 font-bold shadow-xs'
                                 : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100/60'
                             }`}>
                               <input
@@ -1071,10 +1073,12 @@ export default function RegisterModal({
                                 value="expired"
                                 checked={callsignSubStatus === 'expired'}
                                 onChange={() => setCallsignSubStatus('expired')}
-                                className="w-4 h-4 mt-0.5 text-amber-600 focus:ring-amber-500"
+                                className="w-4 h-4 mt-0.5 text-rose-600 focus:ring-rose-500"
                               />
                               <div>
-                                <span className="block text-sm font-bold">นามเรียกขานขาดอายุแล้ว</span>
+                                <span className="block text-sm font-bold">
+                                  นามเรียกขาน<span className="text-rose-600">ขาดอายุแล้ว</span>
+                                </span>
                                 <span className="block text-xs text-slate-600 font-normal">กรณีใบอนุญาตขาดอายุ / ขอคืนสัญญาณเดิม</span>
                               </div>
                             </label>
