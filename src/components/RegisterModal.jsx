@@ -109,7 +109,8 @@ export default function RegisterModal({
   defaultSettings,
   onOpenReceipt,
   membersList = [],
-  currentUser = null
+  currentUser = null,
+  applyForOther = false
 }) {
   // Step in wizard (1 to 6)
   const [currentStep, setCurrentStep] = useState(1);
@@ -119,9 +120,12 @@ export default function RegisterModal({
   const [isSuccess, setIsSuccess] = useState(false);
   const [newRegisteredUser, setNewRegisteredUser] = useState(null);
 
-  // Determine whether currentUser is upgrading from website_member to association_member
+  // Determine whether currentUser is upgrading their OWN website_member account
+  // (NEVER true when applyForOther is true!)
   const isUpgradingWebsiteMember = Boolean(
-    currentUser && (currentUser.accountType === 'website_member' || currentUser.isAssociationMember === false || currentUser.status === 'สมาชิกเว็บไซต์')
+    !applyForOther &&
+    currentUser &&
+    (currentUser.accountType === 'website_member' || currentUser.isAssociationMember === false || currentUser.status === 'สมาชิกเว็บไซต์')
   );
 
   // Form Fields
@@ -182,9 +186,63 @@ export default function RegisterModal({
   const [errorMessage, setErrorMessage] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Pre-fill basic details when a registered website member opens the Association Application form
+  // Helper to reset all form fields to a completely fresh blank application
+  const resetAllFormFields = () => {
+    setCurrentStep(1);
+    setIsSuccess(false);
+    setNewRegisteredUser(null);
+    setCallsignType('new');
+    setCallsignSubStatus('current');
+    setCallsign('');
+    setPrefix('นาย');
+    setCustomPrefix('');
+    setFullNameTh('');
+    setFullNameEn('');
+    setCitizenId('');
+    setCitizenIssueDate('');
+    setCitizenExpiryDate('');
+    setIsExpiryAutoCalculated(false);
+    setBirthDate('');
+    setBirthYearBe('');
+    setBirthMonth('');
+    setBirthDay('');
+    setGender('ชาย');
+    setMaritalStatus('โสด');
+    setCurrentAddrObj({ ...EMPTY_THAI_ADDRESS, province: 'สงขลา' });
+    setCurrentAddress('');
+    setPostalCode('');
+    setPhone('');
+    setEmail('');
+    setLineId('');
+    setSameAsCurrent(true);
+    setRegisteredAddrObj({ ...EMPTY_THAI_ADDRESS, province: 'สงขลา' });
+    setRegisteredAddress('');
+    setPhotoPreview(null);
+    setPhotoDataUrl(null);
+    setPhotoBlob(null);
+    setRawPhotoForCrop(null);
+    setIdCardPreview(null);
+    setIdCardDataUrl(null);
+    setIdCardBlob(null);
+    setMembershipType('3');
+    setSlipPreview(null);
+    setSlipDataUrl(null);
+    setSlipBlob(null);
+    setErrorMessage('');
+  };
+
+  // When modal opens:
+  // - If applyForOther is true -> ALWAYS start with a 100% blank form (never pre-fill currentUser!)
+  // - If upgrading own website_member account -> pre-fill their own basic info cleanly
   useEffect(() => {
-    if (isOpen && isUpgradingWebsiteMember && currentUser) {
+    if (!isOpen) return;
+
+    if (applyForOther) {
+      resetAllFormFields();
+      return;
+    }
+
+    if (isUpgradingWebsiteMember && currentUser) {
       if (currentUser.callsign && currentUser.callsign !== '-') {
         setCallsignType('has');
         setCallsign(currentUser.callsign);
@@ -207,7 +265,7 @@ export default function RegisterModal({
         setPhotoPreview(currentUser.avatar);
       }
     }
-  }, [isOpen, isUpgradingWebsiteMember, currentUser]);
+  }, [isOpen, applyForOther, isUpgradingWebsiteMember, currentUser]);
 
   if (!isOpen) return null;
 
@@ -790,9 +848,16 @@ export default function RegisterModal({
           <div className="flex items-center gap-3.5">
             <AssociationLogo customUrl={defaultSettings?.customLogoUrl} className="w-11 h-11 sm:w-12 sm:h-12 rounded-full shrink-0 shadow-md" clickable={false} />
             <div className="min-w-0 pr-8">
-              <p className="text-[11px] font-semibold tracking-wider text-amber-300 uppercase">
-                แบบคำขอสมัครสมาชิกอย่างเป็นทางการ (Official Application Form)
-              </p>
+              <div className="flex items-center gap-2 flex-wrap">
+                <p className="text-[11px] font-semibold tracking-wider text-amber-300 uppercase">
+                  แบบคำขอสมัครสมาชิกอย่างเป็นทางการ (Official Application Form)
+                </p>
+                {applyForOther && (
+                  <span className="text-[10.5px] font-bold bg-emerald-400 text-slate-950 px-2 py-0.5 rounded-full">
+                    สมัครให้ผู้อื่น (ข้อมูลสมาชิกใหม่)
+                  </span>
+                )}
+              </div>
               <h3 className="font-bold text-base sm:text-xl text-white leading-snug truncate">
                 ใบสมัครสมาชิกสมาคมวิทยุสมัครเล่นสมิหลา จังหวัดสงขลา
               </h3>
@@ -1983,7 +2048,7 @@ export default function RegisterModal({
                   onClick={handleFinish}
                   className="w-full sm:w-auto px-6 py-3 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl text-xs sm:text-sm shadow-md transition cursor-pointer"
                 >
-                  เข้าสู่ระบบด้วยบัญชีที่สมัครทันที
+                  {applyForOther ? 'เสร็จสิ้น / ปิดหน้าต่าง' : 'เข้าสู่ระบบด้วยบัญชีที่สมัครทันที'}
                 </button>
               </div>
             </div>

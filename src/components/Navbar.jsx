@@ -52,7 +52,6 @@ export default function Navbar({
     currentUser && (currentUser.accountType === 'website_member' || currentUser.isAssociationMember === false || currentUser.status === 'สมาชิกเว็บไซต์')
   );
   const isPendingAssociation = Boolean(currentUser && currentUser.status === 'รอตรวจสอบ');
-  const showApplyAssociationBtn = Boolean(currentUser && (isWebsiteOnlyMember || currentUser.role === 'admin'));
 
   const handleTabClick = (tabId) => {
     if (onSelectTab) {
@@ -152,8 +151,8 @@ export default function Navbar({
                   )}
                 </button>
 
-                {/* ปุ่มสมัครสมาชิกสมาคม (อยู่ด้านบนขวา ก่อนถึงข้อมูลชื่อผู้สมัคร ตามความต้องการ) */}
-                {showApplyAssociationBtn && (
+                {/* ปุ่มสมัครสมาชิกสมาคม (สำหรับสมาชิกเว็บ) หรือ ปุ่มสมัครให้ผู้อื่น / แชร์ลิงก์ (สำหรับผู้ที่เป็นสมาชิกสมาคมแล้ว) */}
+                {isWebsiteOnlyMember ? (
                   <button
                     type="button"
                     onClick={onOpenRegister}
@@ -163,15 +162,25 @@ export default function Navbar({
                     <UserPlus className="w-3.5 h-3.5 text-slate-950 shrink-0" />
                     <span>สมัครสมาชิกสมาคม</span>
                   </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={onOpenRegister}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-sky-900/90 hover:bg-sky-800 text-cyan-100 hover:text-white font-semibold rounded-xl text-xs shadow-sm transition cursor-pointer border border-cyan-400/50 hover:border-cyan-300 whitespace-nowrap"
+                    title="คัดลอกลิงก์เชิญสมัครสมาชิก หรือ ดำเนินการสมัครสมาชิกให้ผู้อื่น"
+                  >
+                    <UserPlus className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
+                    <span>สมัครให้ผู้อื่น</span>
+                  </button>
                 )}
 
-                {!showApplyAssociationBtn && isPendingAssociation && (
+                {isPendingAssociation && (
                   <span
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-500/20 text-amber-200 border border-amber-400/50 rounded-xl text-xs font-semibold whitespace-nowrap"
+                    className="hidden xl:inline-flex items-center gap-1 px-2.5 py-1.5 bg-amber-500/20 text-amber-200 border border-amber-400/50 rounded-xl text-[11px] font-semibold whitespace-nowrap"
                     title="ใบสมัครสมาชิกสมาคมของท่านอยู่ระหว่างการตรวจสอบ"
                   >
-                    <Clock className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                    <span className="hidden lg:inline">รอตรวจสมัครสมาคม</span>
+                    <Clock className="w-3 h-3 text-amber-300 shrink-0" />
+                    <span>รอตรวจสอบ</span>
                   </span>
                 )}
 
@@ -351,7 +360,7 @@ export default function Navbar({
               </button>
             ) : (
               <>
-                {showApplyAssociationBtn && (
+                {isWebsiteOnlyMember ? (
                   <button
                     type="button"
                     onClick={onOpenRegister}
@@ -360,6 +369,16 @@ export default function Navbar({
                   >
                     <UserPlus className="w-3 h-3 shrink-0" />
                     <span>สมัครสมาคม</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={onOpenRegister}
+                    className="px-2 py-1 bg-sky-900/90 text-cyan-100 font-semibold text-[10.5px] rounded-lg border border-cyan-400/50 flex items-center gap-1 shadow-sm whitespace-nowrap cursor-pointer"
+                    title="แชร์ลิงก์หรือสมัครสมาชิกให้ผู้อื่น"
+                  >
+                    <UserPlus className="w-3 h-3 text-cyan-300 shrink-0" />
+                    <span>สมัครให้ผู้อื่น</span>
                   </button>
                 )}
 
@@ -744,18 +763,24 @@ export default function Navbar({
                   <p className="text-xs text-sky-400">{currentUser.memberType}</p>
                 </div>
 
-                {showApplyAssociationBtn && (
-                  <button
-                    onClick={() => {
-                      setMobileMenuOpen(false);
-                      if (onOpenRegister) onOpenRegister();
-                    }}
-                    className="w-full flex items-center justify-center gap-2 py-2.5 text-xs font-extrabold text-slate-950 bg-gradient-to-r from-emerald-400 to-teal-400 rounded-lg shadow-md cursor-pointer"
-                  >
-                    <UserPlus className="w-4 h-4 text-slate-950" />
-                    <span>สมัครสมาชิกสมาคมวิทยุสมัครเล่นสมิหลา</span>
-                  </button>
-                )}
+                <button
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    if (onOpenRegister) onOpenRegister();
+                  }}
+                  className={`w-full flex items-center justify-center gap-2 py-2.5 text-xs font-extrabold rounded-lg shadow-md cursor-pointer ${
+                    isWebsiteOnlyMember
+                      ? 'text-slate-950 bg-gradient-to-r from-emerald-400 to-teal-400'
+                      : 'text-cyan-100 bg-sky-900 border border-cyan-400/50'
+                  }`}
+                >
+                  <UserPlus className="w-4 h-4" />
+                  <span>
+                    {isWebsiteOnlyMember
+                      ? 'สมัครสมาชิกสมาคมวิทยุสมัครเล่นสมิหลา'
+                      : 'แชร์ลิงก์ / สมัครสมาชิกให้ผู้อื่น'}
+                  </span>
+                </button>
 
                 {/* Mobile Message Inbox Button */}
                 <button

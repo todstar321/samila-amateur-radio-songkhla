@@ -26,6 +26,7 @@ import WelcomeScreen from './components/WelcomeScreen';
 import WebsiteGateScreen from './components/WebsiteGateScreen';
 import WebsiteRegisterModal from './components/WebsiteRegisterModal';
 import AssociationPrepModal from './components/AssociationPrepModal';
+import ApplyForOtherModal from './components/ApplyForOtherModal';
 import { 
   defaultSettings, 
   defaultSectionThemes,
@@ -387,8 +388,10 @@ export default function App() {
   // Modal Visibility States
   const [isLoginOpen, setIsLoginOpen] = useState(false);
   const [isWebsiteRegisterOpen, setIsWebsiteRegisterOpen] = useState(false);
+  const [isApplyForOtherOpen, setIsApplyForOtherOpen] = useState(false);
   const [isAssociationPrepOpen, setIsAssociationPrepOpen] = useState(false);
   const [isRegisterOpen, setIsRegisterOpen] = useState(false);
+  const [registerForOtherMode, setRegisterForOtherMode] = useState(false);
   const [isCertificateOpen, setIsCertificateOpen] = useState(false);
   const [isReceiptOpen, setIsReceiptOpen] = useState(false);
   const [receiptMember, setReceiptMember] = useState(null);
@@ -691,7 +694,9 @@ export default function App() {
     showToast(`ลงทะเบียนเว็บไซต์เรียบร้อยแล้ว! ยินดีต้อนรับคุณ ${newWebMember.fullName}`);
   };
 
-  // Association Member Register success handler (supports upgrading an existing website_member in-place)
+  // Association Member Register success handler
+  // - If registerForOtherMode is true: save new applicant without overwriting currentUser session!
+  // - Otherwise: upgrade existing website_member in-place and log them in
   const handleRegisterSuccess = (newMember) => {
     const cleanNewCitizen = String(newMember.citizenId || '').replace(/\D/g, '');
     const existsIdx = membersList.findIndex(
@@ -707,12 +712,30 @@ export default function App() {
     }
     handleUpdateMembersList(updated);
     saveNewMemberToCentral(newMember).catch(() => {});
-    handleLoginSuccess(newMember);
+
+    if (registerForOtherMode) {
+      showToast(`บันทึกใบสมัครสมาชิกให้คุณ ${newMember.fullName} เรียบร้อยแล้ว`);
+      setRegisterForOtherMode(false);
+    } else {
+      handleLoginSuccess(newMember);
+    }
   };
 
-  // Trigger Association Membership Prep Popup before opening the official form
+  // Smart routing when user clicks the top-right "สมัครสมาชิกสมาคม" / "สมัครให้ผู้อื่น" button:
+  // - Website-only member -> open Preparation Checklist Popup -> Self-upgrade Association Form
+  // - Existing Association Member (or Admin) -> open ApplyForOtherModal (Copy Link / Apply for Other / Close)
   const handleOpenAssociationApplyFlow = () => {
-    setIsAssociationPrepOpen(true);
+    const isWebOnly = Boolean(
+      currentUser &&
+      (currentUser.accountType === 'website_member' || currentUser.isAssociationMember === false || currentUser.status === 'สมาชิกเว็บไซต์')
+    );
+
+    if (!currentUser || isWebOnly) {
+      setRegisterForOtherMode(false);
+      setIsAssociationPrepOpen(true);
+    } else {
+      setIsApplyForOtherOpen(true);
+    }
   };
 
   // Update news list
@@ -971,10 +994,26 @@ export default function App() {
         }}
       />
 
+      {/* Modal for existing Association Members: Copy Link or Register for Someone Else */}
+      <ApplyForOtherModal
+        isOpen={isApplyForOtherOpen}
+        onClose={() => setIsApplyForOtherOpen(false)}
+        onProceedForOther={() => {
+          setIsApplyForOtherOpen(false);
+          setRegisterForOtherMode(true);
+          setIsAssociationPrepOpen(true);
+        }}
+        currentUser={currentUser}
+        settings={settings}
+      />
+
       {/* Pre-Application Checklist Popup: สิ่งที่ท่านต้องเตรียมในการสมัครสมาชิกสมาคม */}
       <AssociationPrepModal
         isOpen={isAssociationPrepOpen}
-        onClose={() => setIsAssociationPrepOpen(false)}
+        onClose={() => {
+          setIsAssociationPrepOpen(false);
+          setRegisterForOtherMode(false);
+        }}
         onConfirmProceed={() => {
           setIsAssociationPrepOpen(false);
           setIsRegisterOpen(true);
@@ -984,12 +1023,16 @@ export default function App() {
 
       <RegisterModal
         isOpen={isRegisterOpen}
-        onClose={() => setIsRegisterOpen(false)}
+        onClose={() => {
+          setIsRegisterOpen(false);
+          setRegisterForOtherMode(false);
+        }}
         onRegisterSuccess={handleRegisterSuccess}
         defaultSettings={settings}
         onOpenReceipt={handleOpenReceiptModal}
         membersList={membersList}
         currentUser={currentUser}
+        applyForOther={registerForOtherMode}
       />
 
       {/* Official Certificate Modal */}
