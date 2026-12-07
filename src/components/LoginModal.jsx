@@ -181,26 +181,6 @@ export default function LoginModal({ isOpen, onClose, onLoginSuccess, onOpenRegi
             </button>
           </form>
 
-          {/* Quick Owner Admin Login Button */}
-          {demoAccounts[0] && (
-            <div className="mt-5 pt-4 border-t border-slate-100">
-              <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-2 text-center">
-                เข้าสู่ระบบผู้ดูแลหลัก (เจ้าของแอป):
-              </p>
-              <button
-                type="button"
-                onClick={() => handleQuickLogin(demoAccounts[0])}
-                className="w-full p-2.5 bg-amber-50/80 hover:bg-amber-100 border border-amber-200 rounded-xl text-left transition cursor-pointer flex items-center justify-between text-xs"
-              >
-                <div>
-                  <span className="font-mono font-bold text-amber-800">E26ECG</span>
-                  <span className="text-[11px] text-slate-700 ml-2 font-medium">ผอ.โต๊ด (เจ้าของแอป / แอดมิน)</span>
-                </div>
-                <span className="text-[10px] text-slate-500 font-mono">5532</span>
-              </button>
-            </div>
-          )}
-
           {/* Link to Register */}
           <div className="mt-5 text-center text-xs text-slate-600">
             ยังไม่ได้เป็นสมาชิกสมาคมฯ?{' '}

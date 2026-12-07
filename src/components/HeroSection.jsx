@@ -307,27 +307,6 @@ export default function HeroSection({
                       </button>
                     </div>
                   </form>
-
-                  {/* Owner Quick-Fill Button */}
-                  {demoAccounts[0] && (
-                    <div className="mt-5 pt-4 border-t border-slate-800">
-                      <p className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-2 text-center">
-                        เข้าสู่ระบบผู้ดูแลหลัก (เจ้าของแอป):
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => handleQuickFill(demoAccounts[0])}
-                        className="w-full p-2.5 rounded-lg bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700 text-left transition cursor-pointer flex items-center justify-between text-xs"
-                        title="เข้าสู่ระบบ ผอ.โต๊ด (E26ECG)"
-                      >
-                        <div>
-                          <span className="font-mono font-bold text-amber-300">E26ECG</span>
-                          <span className="text-[11px] text-slate-300 ml-2">ผอ.โต๊ด (เจ้าของแอป / แอดมิน)</span>
-                        </div>
-                        <span className="text-[10px] text-slate-400 font-mono">PIN: 5532</span>
-                      </button>
-                    </div>
-                  )}
                 </>
               ) : (
                 /* ================= LOGGED IN MEMBER CARD (MATCHING USER SPEC EXACTLY) ================= */
