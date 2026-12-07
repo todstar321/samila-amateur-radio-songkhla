@@ -71,7 +71,7 @@ export default function RegisterModal({
   // Form Fields
   // Step 1: Callsign Status
   const [callsignType, setCallsignType] = useState('new'); // 'new' (สมัครเพื่อขอรับสัญญาณเรียกขาน), 'has' (มีนามเรียกขานอยู่แล้ว)
-  const [callsignSubStatus, setCallsignSubStatus] = useState(''); // 'current' (นามเรียกขานปัจจุบัน), 'expired' (นามเรียกขานขาดอายุแล้ว)
+  const [callsignSubStatus, setCallsignSubStatus] = useState('current'); // 'current' (นามเรียกขานปัจจุบัน - เลือกอัตโนมัติ), 'expired' (นามเรียกขานขาดอายุแล้ว)
   const [callsign, setCallsign] = useState('');
 
   // Step 2: Personal Information
@@ -831,7 +831,10 @@ export default function RegisterModal({
                           type="radio"
                           name="callsignType"
                           checked={callsignType === 'has'}
-                          onChange={() => setCallsignType('has')}
+                          onChange={() => {
+                            setCallsignType('has');
+                            setCallsignSubStatus((prev) => prev || 'current');
+                          }}
                           className="w-4 h-4 mt-0.5 text-sky-700 focus:ring-sky-600"
                         />
                         <div>
