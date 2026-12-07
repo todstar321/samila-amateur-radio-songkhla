@@ -12,6 +12,8 @@ import SequenceSettingsModal from './SequenceSettingsModal';
 import AdminPinConfirmModal from './AdminPinConfirmModal';
 import TelegramSettingsModal from './TelegramSettingsModal';
 import CloudinaryStorageManager from './CloudinaryStorageManager';
+import LoginHistoryModal from './LoginHistoryModal';
+import { buildLoginStats } from '../utils/loginStatsUtils';
 import { getMemberSequenceConfig, peekNextMemberId } from '../utils/sequenceNumberUtils';
 import { sendApprovalDocumentsToTelegram, getTelegramSettings } from '../utils/telegramNotifyUtils';
 import { 
@@ -67,7 +69,9 @@ import {
   Smartphone,
   Camera,
   Save,
-  RotateCcw
+  RotateCcw,
+  BarChart3,
+  Globe
 } from 'lucide-react';
 import { uploadToCloudinary, deleteFromCloudinary, extractPublicIdFromUrl } from '../utils/cloudinaryUtils';
 import { sampleBackgrounds, defaultSectionThemes, overlayThemes } from '../data/mockData';
@@ -103,10 +107,27 @@ export default function AdminDashboard({
   }, [activeTab]);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  // 3 Member Report Types: 'website' (สมาชิกเว็บไซต์) | 'association' (สมาชิกสมาคมฯ) | 'de' (สมาชิก DE)
+  const [memberReportType, setMemberReportType] = useState(() => {
+    try {
+      const saved = localStorage.getItem('samila_admin_member_report_type');
+      if (saved === 'website' || saved === 'association' || saved === 'de') return saved;
+    } catch (e) {}
+    return 'association';
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem('samila_admin_member_report_type', memberReportType);
+    } catch (e) {}
+  }, [memberReportType]);
+
+  const [websiteStatusFilter, setWebsiteStatusFilter] = useState('all'); // 'all' | 'not_joined' | 'joined' | 'pending'
+  const [deReportFilter, setDeReportFilter] = useState('all'); // 'all' | 'approved' | 'pending'
   const [memberRoleFilter, setMemberRoleFilter] = useState('all'); // 'all', 'admin', 'member', 'pending', 'expiring-1m', 'expiring-6m'
   const [memberViewMode, setMemberViewMode] = useState('sheet'); // 'sheet' (Google Sheets Table with sticky columns) or 'cards' (Individual cards)
   const [deStatusFilter, setDeStatusFilter] = useState('all');
   const [toastMessage, setToastMessage] = useState('');
+  const [loginHistoryMember, setLoginHistoryMember] = useState(null);
 
   // DE Questions Management State
   const [isAddQuestionOpen, setIsAddQuestionOpen] = useState(false);
@@ -256,25 +277,153 @@ export default function AdminDashboard({
     return String(b.id || '').localeCompare(String(a.id || ''));
   });
 
-  // Filter members
-  const filteredMembers = sortedMembersList.filter(mem => {
+  // Helper: check if member is website-only (not yet joined Association)
+  const isWebsiteOnlyMember = (mem) =>
+    Boolean(
+      mem &&
+      (mem.accountType === 'website_member' || mem.isAssociationMember === false || mem.status === 'สมาชิกเว็บไซต์')
+    );
+
+  // 1. Report 1: สมาชิกเว็บไซต์ (ทุกคนที่ลงทะเบียนเข้าเว็บไซต์ พร้อมหมายเหตุว่าเป็นสมาชิกสมาคมแล้วหรือยัง)
+  const websiteReportAll = sortedMembersList;
+  const filteredWebsiteMembers = websiteReportAll.filter((mem) => {
     const query = searchQuery.toLowerCase();
-    const matchSearch = 
+    const matchSearch =
+      (mem.callsign && mem.callsign.toLowerCase().includes(query)) ||
+      (mem.fullName && mem.fullName.toLowerCase().includes(query)) ||
+      (mem.memberId && mem.memberId.toLowerCase().includes(query)) ||
+      (mem.phone && mem.phone.includes(query));
+    if (!matchSearch) return false;
+
+    const webOnly = isWebsiteOnlyMember(mem);
+    if (websiteStatusFilter === 'not_joined') return webOnly;
+    if (websiteStatusFilter === 'joined') return !webOnly && mem.status === 'อนุมัติแล้ว';
+    if (websiteStatusFilter === 'pending') return !webOnly && mem.status === 'รอตรวจสอบ';
+    return true;
+  });
+
+  // 2. Report 2: สมาชิกสมาคมวิทยุสมัครเล่นสมิหลา จ.สงขลา (เฉพาะผู้ที่เป็น/ยื่นสมัครสมาชิกสมาคม)
+  const associationReportAll = sortedMembersList.filter((mem) => !isWebsiteOnlyMember(mem));
+  const filteredMembers = associationReportAll.filter((mem) => {
+    const query = searchQuery.toLowerCase();
+    const matchSearch =
       (mem.callsign && mem.callsign.toLowerCase().includes(query)) ||
       (mem.fullName && mem.fullName.toLowerCase().includes(query)) ||
       (mem.memberId && mem.memberId.toLowerCase().includes(query)) ||
       (mem.phone && mem.phone.includes(query));
 
     if (!matchSearch) return false;
-    const isWebOnly = mem.accountType === 'website_member' || mem.isAssociationMember === false || mem.status === 'สมาชิกเว็บไซต์';
     if (memberRoleFilter === 'admin') return mem.role === 'admin';
-    if (memberRoleFilter === 'website') return isWebOnly;
     if (memberRoleFilter === 'member') return mem.role === 'member' && mem.status === 'อนุมัติแล้ว';
     if (memberRoleFilter === 'pending') return mem.status === 'รอตรวจสอบ';
     if (memberRoleFilter === 'expiring-1m') return mem.expiryAlert === 'expiring-1m';
     if (memberRoleFilter === 'expiring-6m') return mem.expiryAlert === 'expiring-6m';
     return true;
   });
+
+  // 3. Report 3: สมาชิก DE (รวมสมาชิกที่มีรหัส DE ใน membersList + รายชื่อจาก deRequests ไม่ซ้ำกัน)
+  const deReportAll = (() => {
+    const rows = [];
+    const seenKeys = new Set();
+
+    // First, add members from membersList who have a DE code
+    sortedMembersList.forEach((m) => {
+      if (m.deNetworkCode && String(m.deNetworkCode).trim() && m.deNetworkCode !== '-') {
+        const key = (m.callsign && m.callsign !== '-' ? m.callsign.toUpperCase() : m.phone || m.id);
+        seenKeys.add(key);
+        const matchingReq = deRequests.find(
+          (r) =>
+            (m.callsign && m.callsign !== '-' && r.callsign?.toUpperCase() === m.callsign.toUpperCase()) ||
+            (m.deNetworkCode && r.assignedDeCode === m.deNetworkCode)
+        );
+        rows.push({
+          ...m,
+          deCode: m.deNetworkCode,
+          deStatus: matchingReq?.status || 'อนุมัติแล้ว',
+          deDeviceModel: m.deDeviceModel || matchingReq?.deviceModel || '-',
+          deImei: m.deImei || matchingReq?.imei || '-',
+          dePurchaseShop: m.dePurchaseShop || matchingReq?.purchaseShop || '-',
+          deApprovedDate: m.deApprovedDate || matchingReq?.approvedDate || m.registeredDate || '-',
+          sourceMember: m,
+        });
+      }
+    });
+
+    // Next, add DE requests whose callsign/user isn't already in rows
+    deRequests.forEach((req) => {
+      const key = (req.callsign && req.callsign !== '-' ? req.callsign.toUpperCase() : req.phone || req.id);
+      if (seenKeys.has(key)) return;
+      seenKeys.add(key);
+      const matchedMember = sortedMembersList.find(
+        (m) =>
+          (req.callsign && m.callsign?.toUpperCase() === req.callsign.toUpperCase()) ||
+          (req.phone && m.phone && m.phone.replace(/\D/g, '') === req.phone.replace(/\D/g, ''))
+      );
+      rows.push({
+        ...(matchedMember || {}),
+        id: matchedMember?.id || req.id,
+        callsign: req.callsign || matchedMember?.callsign || '-',
+        fullName: req.fullName || matchedMember?.fullName || '-',
+        phone: req.phone || matchedMember?.phone || '-',
+        avatar: matchedMember?.avatar || '',
+        deNetworkCode: req.assignedDeCode || matchedMember?.deNetworkCode || '',
+        deCode: req.assignedDeCode || 'รออนุมัติรหัส DE',
+        deStatus: req.status || 'รอตรวจสอบ',
+        deDeviceModel: req.deviceModel || matchedMember?.deDeviceModel || '-',
+        deImei: req.imei || matchedMember?.deImei || '-',
+        dePurchaseShop: req.purchaseShop || matchedMember?.dePurchaseShop || '-',
+        deApprovedDate: req.approvedDate || req.requestedDate || '-',
+        loginHistory: matchedMember?.loginHistory || [],
+        lastLoginAt: matchedMember?.lastLoginAt || null,
+        sourceMember: matchedMember || null,
+      });
+    });
+
+    return rows;
+  })();
+
+  const filteredDeReportMembers = deReportAll.filter((mem) => {
+    const query = searchQuery.toLowerCase();
+    const matchSearch =
+      (mem.callsign && mem.callsign.toLowerCase().includes(query)) ||
+      (mem.fullName && mem.fullName.toLowerCase().includes(query)) ||
+      (mem.deCode && mem.deCode.toLowerCase().includes(query)) ||
+      (mem.deImei && mem.deImei.includes(query)) ||
+      (mem.phone && mem.phone.includes(query));
+    if (!matchSearch) return false;
+    if (deReportFilter === 'approved') return mem.deStatus === 'อนุมัติแล้ว';
+    if (deReportFilter === 'pending') return mem.deStatus !== 'อนุมัติแล้ว';
+    return true;
+  });
+
+  // Reusable clickable Login Statistics cell renderer for all 3 member report tables
+  const renderLoginStatsButton = (mem) => {
+    const lStats = buildLoginStats(mem);
+    return (
+      <button
+        type="button"
+        onClick={() => setLoginHistoryMember(mem)}
+        className="w-full px-2.5 py-1.5 rounded-xl bg-indigo-50/90 hover:bg-indigo-100 border border-indigo-200 hover:border-indigo-400 text-left transition cursor-pointer group/stat shadow-2xs"
+        title="คลิกเพื่อดูสถิติการเข้าสู่ระบบย้อนหลัง (รายเดือน / รายปี)"
+      >
+        <div className="flex items-center justify-between gap-1.5">
+          <span className="inline-flex items-center gap-1 text-[11.5px] font-extrabold text-indigo-900 font-mono">
+            <BarChart3 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+            <span>{lStats.totalCount} ครั้ง</span>
+          </span>
+          <span className="text-[10px] font-bold text-indigo-600 group-hover/stat:underline">
+            ดูสถิติ
+          </span>
+        </div>
+        <div className="text-[10px] text-slate-600 mt-0.5 flex items-center justify-between gap-1">
+          <span>เดือนนี้: <strong className={lStats.currentMonthCount > 0 ? 'text-emerald-700 font-mono' : 'text-slate-400 font-mono'}>{lStats.currentMonthCount}</strong></span>
+          {lStats.lastLogin && (
+            <span className="font-mono text-[9.5px] text-slate-400 truncate max-w-[78px]">{lStats.lastLogin.dateTh}</span>
+          )}
+        </div>
+      </button>
+    );
+  };
 
   // Filter DE requests
   const filteredDeRequests = deRequests.filter(req => {
@@ -857,34 +1006,66 @@ export default function AdminDashboard({
             {/* Navigation Menu Links */}
             <nav className="p-3 space-y-1 flex-1 overflow-y-auto">
               {navTabs.map((item) => (
-                <button
-                  key={item.id}
-                  onClick={() => {
-                    setActiveTab(item.id);
-                    setMobileSidebarOpen(false);
-                  }}
-                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition cursor-pointer text-left ${
-                    activeTab === item.id
-                      ? 'bg-slate-900 text-white shadow-sm'
-                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0 text-left flex-1">
-                    <span className="shrink-0">{item.icon}</span>
-                    <span className="text-left text-xs font-semibold leading-snug break-words">{item.label}</span>
-                  </div>
-                  {item.badge !== undefined && (
-                    <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-bold shrink-0 ml-1.5 ${
-                      activeTab === item.id 
-                        ? 'bg-slate-800 text-slate-200' 
-                        : item.badgeAlert
-                        ? 'bg-amber-100 text-amber-900 font-bold'
-                        : 'bg-slate-100 text-slate-600'
-                    }`}>
-                      {item.badge}
-                    </span>
+                <div key={item.id} className="space-y-1">
+                  <button
+                    onClick={() => {
+                      setActiveTab(item.id);
+                      if (item.id !== 'members') setMobileSidebarOpen(false);
+                    }}
+                    className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition cursor-pointer text-left ${
+                      activeTab === item.id
+                        ? 'bg-slate-900 text-white shadow-sm'
+                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0 text-left flex-1">
+                      <span className="shrink-0">{item.icon}</span>
+                      <span className="text-left text-xs font-semibold leading-snug break-words">{item.label}</span>
+                    </div>
+                    {item.badge !== undefined && (
+                      <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-bold shrink-0 ml-1.5 ${
+                        activeTab === item.id 
+                          ? 'bg-slate-800 text-slate-200' 
+                          : item.badgeAlert
+                          ? 'bg-amber-100 text-amber-900 font-bold'
+                          : 'bg-slate-100 text-slate-600'
+                      }`}>
+                        {item.badge}
+                      </span>
+                    )}
+                  </button>
+
+                  {/* 3 Member Report Sub-menus under จัดการสมาชิก (Mobile) */}
+                  {item.id === 'members' && activeTab === 'members' && (
+                    <div className="pl-5 pr-1 py-1 space-y-1 border-l-2 border-sky-200 ml-4">
+                      {[
+                        { id: 'website', label: '1. สมาชิกเว็บไซต์', count: websiteReportAll.length },
+                        { id: 'association', label: '2. สมาชิกสมาคมวิทยุสมัครเล่นฯ', count: associationReportAll.length },
+                        { id: 'de', label: '3. สมาชิก DE', count: deReportAll.length },
+                      ].map((sub) => (
+                        <button
+                          key={sub.id}
+                          type="button"
+                          onClick={() => {
+                            setActiveTab('members');
+                            setMemberReportType(sub.id);
+                            setMobileSidebarOpen(false);
+                          }}
+                          className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-[11.5px] transition cursor-pointer text-left ${
+                            memberReportType === sub.id
+                              ? 'bg-sky-100 text-sky-950 font-bold border border-sky-300'
+                              : 'text-slate-600 hover:bg-slate-100'
+                          }`}
+                        >
+                          <span className="truncate">{sub.label}</span>
+                          <span className="font-mono text-[10px] px-1.5 py-0.2 rounded-full bg-white border border-slate-200 text-slate-700 font-bold shrink-0 ml-1">
+                            {sub.count}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
                   )}
-                </button>
+                </div>
               ))}
             </nav>
 
@@ -975,31 +1156,62 @@ export default function AdminDashboard({
         {/* Navigation Menu Links */}
         <nav className="p-3 space-y-1 flex-1 overflow-y-auto">
           {navTabs.map((item) => (
-            <button
-              key={item.id}
-              onClick={() => setActiveTab(item.id)}
-              className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition cursor-pointer text-left ${
-                activeTab === item.id
-                  ? 'bg-slate-900 text-white shadow-sm'
-                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-              }`}
-            >
-              <div className="flex items-center gap-2.5 min-w-0 text-left flex-1">
-                <span className="shrink-0">{item.icon}</span>
-                <span className="text-left text-xs font-semibold leading-snug break-words">{item.label}</span>
-              </div>
-              {item.badge !== undefined && (
-                <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-bold shrink-0 ml-1.5 ${
-                  activeTab === item.id 
-                    ? 'bg-slate-800 text-slate-200' 
-                    : item.badgeAlert
-                    ? 'bg-amber-100 text-amber-900 font-bold'
-                    : 'bg-slate-100 text-slate-600'
-                }`}>
-                  {item.badge}
-                </span>
+            <div key={item.id} className="space-y-1">
+              <button
+                onClick={() => setActiveTab(item.id)}
+                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition cursor-pointer text-left ${
+                  activeTab === item.id
+                    ? 'bg-slate-900 text-white shadow-sm'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0 text-left flex-1">
+                  <span className="shrink-0">{item.icon}</span>
+                  <span className="text-left text-xs font-semibold leading-snug break-words">{item.label}</span>
+                </div>
+                {item.badge !== undefined && (
+                  <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-bold shrink-0 ml-1.5 ${
+                    activeTab === item.id 
+                      ? 'bg-slate-800 text-slate-200' 
+                      : item.badgeAlert
+                      ? 'bg-amber-100 text-amber-900 font-bold'
+                      : 'bg-slate-100 text-slate-600'
+                  }`}>
+                    {item.badge}
+                  </span>
+                )}
+              </button>
+
+              {/* 3 Member Report Sub-menus under จัดการสมาชิก (Desktop) */}
+              {item.id === 'members' && activeTab === 'members' && (
+                <div className="pl-4 pr-1 py-1 space-y-1 border-l-2 border-sky-200 ml-4 animate-in fade-in duration-150">
+                  {[
+                    { id: 'website', label: '1. สมาชิกเว็บไซต์', count: websiteReportAll.length },
+                    { id: 'association', label: '2. สมาชิกสมาคมวิทยุสมัครเล่นฯ', count: associationReportAll.length },
+                    { id: 'de', label: '3. สมาชิก DE', count: deReportAll.length },
+                  ].map((sub) => (
+                    <button
+                      key={sub.id}
+                      type="button"
+                      onClick={() => {
+                        setActiveTab('members');
+                        setMemberReportType(sub.id);
+                      }}
+                      className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-[11.5px] transition cursor-pointer text-left ${
+                        memberReportType === sub.id
+                          ? 'bg-sky-100 text-sky-950 font-bold border border-sky-300 shadow-2xs'
+                          : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                      }`}
+                    >
+                      <span className="truncate">{sub.label}</span>
+                      <span className="font-mono text-[10px] px-1.5 py-0.2 rounded-full bg-white border border-slate-200 text-slate-700 font-bold shrink-0 ml-1">
+                        {sub.count}
+                      </span>
+                    </button>
+                  ))}
+                </div>
               )}
-            </button>
+            </div>
           ))}
         </nav>
 
@@ -1132,7 +1344,7 @@ export default function AdminDashboard({
         )}
 
         {/* Content Body */}
-        <div className="p-4 sm:p-8 flex-1 max-w-6xl w-full mx-auto space-y-6">
+        <div className="p-4 sm:p-6 lg:p-8 flex-1 max-w-7xl w-full min-w-0 mx-auto space-y-6">
           
           {/* ================= TAB 1: OVERVIEW ================= */}
           {activeTab === 'overview' && (
@@ -1242,16 +1454,456 @@ export default function AdminDashboard({
             </div>
           )}
 
-          {/* ================= TAB 2: MEMBERS MANAGEMENT & EXCEL TOOLS ================= */}
+          {/* ================= TAB 2: MEMBERS MANAGEMENT (3 REPORT TYPES + LOGIN STATS) ================= */}
           {activeTab === 'members' && (
             <div className="space-y-5">
+
+              {/* 3-Report Selector Cards: 1. สมาชิกเว็บไซต์ | 2. สมาชิกสมาคมฯ | 3. สมาชิก DE */}
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 w-full">
+                <button
+                  type="button"
+                  onClick={() => setMemberReportType('website')}
+                  className={`p-4 rounded-2xl border-2 text-left transition cursor-pointer flex items-center justify-between gap-3 shadow-2xs ${
+                    memberReportType === 'website'
+                      ? 'bg-gradient-to-br from-sky-900 to-[#013a63] text-white border-cyan-400 shadow-md ring-2 ring-cyan-300/40'
+                      : 'bg-white hover:bg-sky-50/70 text-slate-800 border-slate-200 hover:border-sky-300'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <span className={`inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide ${
+                      memberReportType === 'website' ? 'text-cyan-300' : 'text-sky-700'
+                    }`}>
+                      <Globe className="w-3.5 h-3.5 shrink-0" />
+                      <span>รายงานรูปแบบที่ 1</span>
+                    </span>
+                    <h2 className="text-sm sm:text-base font-extrabold mt-0.5 leading-snug">
+                      สมาชิกเว็บไซต์
+                    </h2>
+                    <p className={`text-[11px] mt-0.5 leading-snug ${
+                      memberReportType === 'website' ? 'text-sky-200' : 'text-slate-500'
+                    }`}>
+                      ผู้ลงทะเบียนเยี่ยมชมเว็บ & หมายเหตุสมาคม
+                    </p>
+                  </div>
+                  <div className={`px-3 py-1.5 rounded-xl font-mono text-lg font-extrabold shrink-0 ${
+                    memberReportType === 'website'
+                      ? 'bg-white/15 text-amber-300 border border-white/20'
+                      : 'bg-sky-50 text-sky-900 border border-sky-200'
+                  }`}>
+                    {websiteReportAll.length}
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setMemberReportType('association')}
+                  className={`p-4 rounded-2xl border-2 text-left transition cursor-pointer flex items-center justify-between gap-3 shadow-2xs ${
+                    memberReportType === 'association'
+                      ? 'bg-gradient-to-br from-[#012a4a] to-[#01497c] text-white border-amber-400 shadow-md ring-2 ring-amber-300/40'
+                      : 'bg-white hover:bg-sky-50/70 text-slate-800 border-slate-200 hover:border-sky-300'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <span className={`inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide ${
+                      memberReportType === 'association' ? 'text-amber-300' : 'text-emerald-700'
+                    }`}>
+                      <Award className="w-3.5 h-3.5 shrink-0" />
+                      <span>รายงานรูปแบบที่ 2</span>
+                    </span>
+                    <h2 className="text-sm sm:text-base font-extrabold mt-0.5 leading-snug">
+                      สมาชิกสมาคมวิทยุสมัครเล่นสมิหลา จ.สงขลา
+                    </h2>
+                    <p className={`text-[11px] mt-0.5 leading-snug ${
+                      memberReportType === 'association' ? 'text-sky-200' : 'text-slate-500'
+                    }`}>
+                      ทะเบียนสมาชิกสมาคมฯ ใบสมัคร & หนังสือรับรอง
+                    </p>
+                  </div>
+                  <div className={`px-3 py-1.5 rounded-xl font-mono text-lg font-extrabold shrink-0 ${
+                    memberReportType === 'association'
+                      ? 'bg-white/15 text-amber-300 border border-white/20'
+                      : 'bg-emerald-50 text-emerald-900 border border-emerald-200'
+                  }`}>
+                    {associationReportAll.length}
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setMemberReportType('de')}
+                  className={`p-4 rounded-2xl border-2 text-left transition cursor-pointer flex items-center justify-between gap-3 shadow-2xs ${
+                    memberReportType === 'de'
+                      ? 'bg-gradient-to-br from-slate-900 to-indigo-950 text-white border-indigo-400 shadow-md ring-2 ring-indigo-300/40'
+                      : 'bg-white hover:bg-indigo-50/60 text-slate-800 border-slate-200 hover:border-indigo-300'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <span className={`inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide ${
+                      memberReportType === 'de' ? 'text-indigo-300' : 'text-indigo-700'
+                    }`}>
+                      <Cpu className="w-3.5 h-3.5 shrink-0" />
+                      <span>รายงานรูปแบบที่ 3</span>
+                    </span>
+                    <h2 className="text-sm sm:text-base font-extrabold mt-0.5 leading-snug">
+                      สมาชิก DE
+                    </h2>
+                    <p className={`text-[11px] mt-0.5 leading-snug ${
+                      memberReportType === 'de' ? 'text-indigo-200' : 'text-slate-500'
+                    }`}>
+                      ทะเบียนรหัสเครือข่าย DE & อุปกรณ์ Spender
+                    </p>
+                  </div>
+                  <div className={`px-3 py-1.5 rounded-xl font-mono text-lg font-extrabold shrink-0 ${
+                    memberReportType === 'de'
+                      ? 'bg-white/15 text-amber-300 border border-white/20'
+                      : 'bg-indigo-50 text-indigo-900 border border-indigo-200'
+                  }`}>
+                    {deReportAll.length}
+                  </div>
+                </button>
+              </div>
+
+              {/* ================= REPORT 1: สมาชิกเว็บไซต์ ================= */}
+              {memberReportType === 'website' && (
+                <div className="space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <h1 className="text-xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
+                        <Globe className="w-5 h-5 text-sky-600" />
+                        <span>รายงานสมาชิกเว็บไซต์ (ผู้ลงทะเบียนเข้าเยี่ยมชมเว็บ)</span>
+                      </h1>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        เก็บฐานข้อมูลผู้เข้าชมเว็บทุกราย พร้อมหมายเหตุสถานะการสมัครสมาคมและสถิติการเข้าระบบย้อนหลัง
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Filter pills for Website Members */}
+                  <div className="flex items-center gap-2 text-xs overflow-x-auto no-scrollbar py-1 max-w-full flex-nowrap">
+                    <span className="text-slate-400 font-medium shrink-0 whitespace-nowrap">กรองสถานะ:</span>
+                    {[
+                      { id: 'all', label: `ทั้งหมด (${websiteReportAll.length})` },
+                      { id: 'not_joined', label: `ยังไม่เป็นสมาชิกสมาคม (${websiteReportAll.filter(m => isWebsiteOnlyMember(m)).length})` },
+                      { id: 'joined', label: `เป็นสมาชิกสมาคมแล้ว (${websiteReportAll.filter(m => !isWebsiteOnlyMember(m) && m.status === 'อนุมัติแล้ว').length})` },
+                      { id: 'pending', label: `ยื่นสมัครสมาคมรอตรวจ (${websiteReportAll.filter(m => !isWebsiteOnlyMember(m) && m.status === 'รอตรวจสอบ').length})` },
+                    ].map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setWebsiteStatusFilter(f.id)}
+                        className={`px-3 py-1.5 rounded-lg font-medium transition cursor-pointer shrink-0 whitespace-nowrap ${
+                          websiteStatusFilter === f.id
+                            ? 'bg-slate-900 text-white shadow-xs'
+                            : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Google Sheets Table for Website Members */}
+                  <div className="bg-white/95 backdrop-blur-md rounded-2xl border border-cyan-200 shadow-xl overflow-hidden">
+                    <div className="overflow-x-auto relative">
+                      <table className="w-full text-left border-collapse text-xs sm:text-sm min-w-[1250px]">
+                        <thead>
+                          <tr className="bg-gradient-to-r from-[#012a4a] via-[#01497c] to-[#013a63] text-white border-b-2 border-cyan-400">
+                            <th className="py-3 px-2 sticky left-0 z-30 bg-[#012a4a] font-bold w-[68px] min-w-[68px] text-center border-r border-cyan-500/30 whitespace-nowrap">
+                              รูปสมาชิก
+                            </th>
+                            <th className="py-3 px-3.5 sticky left-[68px] z-30 bg-[#012a4a] font-bold w-[140px] min-w-[140px] border-r-2 border-cyan-400 shadow-[4px_0_8px_rgba(0,0,0,0.15)] whitespace-nowrap">
+                              นามเรียกขาน
+                            </th>
+                            <th className="py-3 px-3.5 font-bold min-w-[260px] whitespace-nowrap">ชื่อ - นามสกุล</th>
+                            <th className="py-3 px-3.5 font-bold min-w-[155px] whitespace-nowrap">เบอร์โทรศัพท์ (กดโทรได้)</th>
+                            <th className="py-3 px-3.5 font-bold min-w-[130px] whitespace-nowrap">วันที่ลงทะเบียน</th>
+                            <th className="py-3 px-3.5 font-bold min-w-[240px] whitespace-nowrap">หมายเหตุ (เป็นสมาชิกสมาคมหรือยัง)</th>
+                            <th className="py-3 px-3.5 font-bold min-w-[175px] whitespace-nowrap">สถิติเข้าระบบย้อนหลัง</th>
+                            <th className="py-3 px-3.5 font-bold min-w-[140px] text-center whitespace-nowrap">การจัดการ</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200">
+                          {filteredWebsiteMembers.length === 0 ? (
+                            <tr>
+                              <td colSpan={8} className="py-12 text-center text-slate-500">
+                                <Globe className="w-10 h-10 text-slate-300 mx-auto mb-2" />
+                                <p className="font-semibold text-sm">ไม่พบรายชื่อสมาชิกเว็บไซต์ตามเงื่อนไข</p>
+                              </td>
+                            </tr>
+                          ) : (
+                            filteredWebsiteMembers.map((mem, index) => {
+                              const isEven = index % 2 === 0;
+                              const webOnly = isWebsiteOnlyMember(mem);
+                              return (
+                                <tr key={mem.id} className={`hover:bg-cyan-50/70 transition-colors group ${isEven ? 'bg-white' : 'bg-slate-50/70'}`}>
+                                  <td className={`py-2.5 px-2 sticky left-0 z-20 text-center w-[68px] border-r border-slate-200 ${isEven ? 'bg-white group-hover:bg-cyan-50' : 'bg-slate-50 group-hover:bg-cyan-50'}`}>
+                                    <div onClick={() => setZoomMember(mem)} className="relative inline-block cursor-pointer">
+                                      <img
+                                        src={mem.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80'}
+                                        alt={mem.fullName}
+                                        className="w-11 h-11 rounded-xl object-cover border-2 border-cyan-400/60 shadow-xs"
+                                      />
+                                    </div>
+                                  </td>
+                                  <td className={`py-2.5 px-3.5 sticky left-[68px] z-20 w-[140px] border-r-2 border-cyan-400/60 shadow-[4px_0_8px_rgba(0,0,0,0.08)] whitespace-nowrap ${isEven ? 'bg-white group-hover:bg-cyan-50' : 'bg-slate-50 group-hover:bg-cyan-50'}`}>
+                                    {mem.callsign && mem.callsign !== '-' ? (
+                                      <span className="font-mono font-bold text-sm text-slate-900">{mem.callsign}</span>
+                                    ) : (
+                                      <span className="text-xs text-slate-400 font-mono">ยังไม่มี Callsign</span>
+                                    )}
+                                  </td>
+                                  <td onClick={() => setZoomMember(mem)} className="py-2.5 px-3.5 font-semibold text-slate-800 whitespace-nowrap cursor-pointer hover:text-cyan-700">
+                                    {mem.fullName}
+                                  </td>
+                                  <td className="py-2.5 px-3.5 font-mono whitespace-nowrap">
+                                    <a href={`tel:${mem.phone ? mem.phone.replace(/\D/g, '') : ''}`} className="text-sky-700 hover:underline font-bold text-xs inline-flex items-center gap-1.5">
+                                      <span className="p-1 rounded-md bg-sky-100 text-sky-700 shrink-0"><Phone className="w-3 h-3" /></span>
+                                      <span>{mem.phone || '-'}</span>
+                                    </a>
+                                  </td>
+                                  <td className="py-2.5 px-3.5 text-xs font-mono text-slate-600 whitespace-nowrap">
+                                    {mem.registeredDate || '-'}
+                                  </td>
+                                  <td className="py-2.5 px-3.5 text-xs whitespace-nowrap">
+                                    {webOnly ? (
+                                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 border border-slate-300 font-semibold">
+                                        <span className="w-2 h-2 rounded-full bg-slate-400" />
+                                        <span>ยังไม่เป็นสมาชิกสมาคม</span>
+                                      </span>
+                                    ) : mem.status === 'รอตรวจสอบ' ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => setReviewingApplicationMember(mem)}
+                                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 font-bold cursor-pointer"
+                                      >
+                                        <Clock className="w-3.5 h-3.5 text-amber-700" />
+                                        <span>ยื่นสมัครสมาคมแล้ว (รอตรวจสอบ)</span>
+                                      </button>
+                                    ) : (
+                                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-300 font-bold">
+                                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                                        <span>เป็นสมาชิกสมาคมแล้ว ({mem.memberType || 'สมาชิก'} #{mem.memberId || '-'})</span>
+                                      </span>
+                                    )}
+                                  </td>
+                                  <td className="py-2 px-3 whitespace-nowrap">
+                                    {renderLoginStatsButton(mem)}
+                                  </td>
+                                  <td className="py-2.5 px-3 text-center whitespace-nowrap">
+                                    <div className="flex items-center justify-center gap-1.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => setEditingMember(mem)}
+                                        className="p-1.5 text-slate-500 hover:text-cyan-700 hover:bg-cyan-50 rounded-lg border border-slate-200 transition cursor-pointer"
+                                        title="แก้ไขข้อมูล"
+                                      >
+                                        <Pencil className="w-3.5 h-3.5" />
+                                      </button>
+                                      {!mem.isSuperAdmin && (
+                                        <button
+                                          type="button"
+                                          onClick={() => handleDeleteMember(mem.id)}
+                                          className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg border border-slate-200 transition cursor-pointer"
+                                          title="ลบข้อมูล"
+                                        >
+                                          <Trash2 className="w-3.5 h-3.5" />
+                                        </button>
+                                      )}
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            })
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* ================= REPORT 3: สมาชิก DE ================= */}
+              {memberReportType === 'de' && (
+                <div className="space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <h1 className="text-xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
+                        <Cpu className="w-5 h-5 text-indigo-600" />
+                        <span>รายงานสมาชิกเครือข่าย DE (Digital Emergency)</span>
+                      </h1>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        ตารางทะเบียนสมาชิกเครือข่าย DE แสดงรหัส DE รุ่นเครื่อง IMEI และสถิติการเข้าระบบย้อนหลัง
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('de_requests')}
+                      className="px-3.5 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded-xl text-xs font-bold transition cursor-pointer self-start sm:self-auto"
+                    >
+                      จัดการคำขออนุมัติรหัส DE →
+                    </button>
+                  </div>
+
+                  {/* Filter pills for DE Members */}
+                  <div className="flex items-center gap-2 text-xs overflow-x-auto no-scrollbar py-1 max-w-full flex-nowrap">
+                    <span className="text-slate-400 font-medium shrink-0 whitespace-nowrap">กรองสถานะ DE:</span>
+                    {[
+                      { id: 'all', label: `ทั้งหมด (${deReportAll.length})` },
+                      { id: 'approved', label: `อนุมัติรหัส DE แล้ว (${deReportAll.filter(m => m.deStatus === 'อนุมัติแล้ว').length})` },
+                      { id: 'pending', label: `รอตรวจสอบคำขอ DE (${deReportAll.filter(m => m.deStatus !== 'อนุมัติแล้ว').length})` },
+                    ].map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setDeReportFilter(f.id)}
+                        className={`px-3 py-1.5 rounded-lg font-medium transition cursor-pointer shrink-0 whitespace-nowrap ${
+                          deReportFilter === f.id
+                            ? 'bg-slate-900 text-white shadow-xs'
+                            : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Google Sheets Table for DE Members */}
+                  <div className="bg-white/95 backdrop-blur-md rounded-2xl border border-indigo-200 shadow-xl overflow-hidden">
+                    <div className="overflow-x-auto relative">
+                      <table className="w-full text-left border-collapse text-xs sm:text-sm min-w-[1400px]">
+                        <thead>
+                          <tr className="bg-gradient-to-r from-[#012a4a] via-[#01497c] to-[#013a63] text-white border-b-2 border-cyan-400">
+                            <th className="py-3 px-2 sticky left-0 z-30 bg-[#012a4a] font-bold w-[68px] min-w-[68px] text-center border-r border-cyan-500/30 whitespace-nowrap">
+                              รูปสมาชิก
+                            </th>
+                            <th className="py-3 px-3.5 sticky left-[68px] z-30 bg-[#012a4a] font-bold w-[140px] min-w-[140px] border-r-2 border-cyan-400 shadow-[4px_0_8px_rgba(0,0,0,0.15)] whitespace-nowrap">
+                              นามเรียกขาน
+                            </th>
+                            <th className="py-3 px-3.5 font-bold min-w-[130px] whitespace-nowrap">รหัสเครือข่าย DE</th>
+                            <th className="py-3 px-3.5 font-bold min-w-[260px] whitespace-nowrap">ชื่อ - นามสกุล</th>
+                            <th className="py-3 px-3.5 font-bold min-w-[155px] whitespace-nowrap">เบอร์โทรศัพท์ (กดโทรได้)</th>
+                            <th className="py-3 px-3.5 font-bold min-w-[250px] whitespace-nowrap">รุ่นเครื่อง / IMEI (Spender)</th>
+                            <th className="py-3 px-3.5 font-bold min-w-[160px] whitespace-nowrap">สถานะ DE & วันที่อนุมัติ</th>
+                            <th className="py-3 px-3.5 font-bold min-w-[175px] whitespace-nowrap">สถิติเข้าระบบย้อนหลัง</th>
+                            <th className="py-3 px-3.5 font-bold min-w-[130px] text-center whitespace-nowrap">การจัดการ</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200">
+                          {filteredDeReportMembers.length === 0 ? (
+                            <tr>
+                              <td colSpan={9} className="py-12 text-center text-slate-500">
+                                <Cpu className="w-10 h-10 text-slate-300 mx-auto mb-2" />
+                                <p className="font-semibold text-sm">ไม่พบรายชื่อสมาชิก DE ตามเงื่อนไข</p>
+                              </td>
+                            </tr>
+                          ) : (
+                            filteredDeReportMembers.map((mem, index) => {
+                              const isEven = index % 2 === 0;
+                              return (
+                                <tr key={mem.id + '-' + index} className={`hover:bg-cyan-50/70 transition-colors group ${isEven ? 'bg-white' : 'bg-slate-50/70'}`}>
+                                  <td className={`py-2.5 px-2 sticky left-0 z-20 text-center w-[68px] border-r border-slate-200 ${isEven ? 'bg-white group-hover:bg-cyan-50' : 'bg-slate-50 group-hover:bg-cyan-50'}`}>
+                                    <div onClick={() => mem.sourceMember && setZoomMember(mem.sourceMember)} className="relative inline-block cursor-pointer">
+                                      <img
+                                        src={mem.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80'}
+                                        alt={mem.fullName}
+                                        className="w-11 h-11 rounded-xl object-cover border-2 border-indigo-400/60 shadow-xs"
+                                      />
+                                    </div>
+                                  </td>
+                                  <td className={`py-2.5 px-3.5 sticky left-[68px] z-20 w-[140px] border-r-2 border-cyan-400/60 shadow-[4px_0_8px_rgba(0,0,0,0.08)] whitespace-nowrap ${isEven ? 'bg-white group-hover:bg-cyan-50' : 'bg-slate-50 group-hover:bg-cyan-50'}`}>
+                                    <span className="font-mono font-bold text-sm text-slate-900">{mem.callsign || '-'}</span>
+                                  </td>
+                                  <td className="py-2.5 px-3.5 whitespace-nowrap">
+                                    <span className={`px-2.5 py-1 rounded-lg font-mono text-xs font-extrabold border ${
+                                      mem.deStatus === 'อนุมัติแล้ว'
+                                        ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                                        : 'bg-amber-50 text-amber-800 border-amber-300'
+                                    }`}>
+                                      {mem.deCode}
+                                    </span>
+                                  </td>
+                                  <td className="py-2.5 px-3.5 font-semibold text-slate-800 whitespace-nowrap">
+                                    {mem.fullName}
+                                  </td>
+                                  <td className="py-2.5 px-3.5 font-mono whitespace-nowrap">
+                                    <a href={`tel:${mem.phone ? mem.phone.replace(/\D/g, '') : ''}`} className="text-sky-700 hover:underline font-bold text-xs inline-flex items-center gap-1.5">
+                                      <span className="p-1 rounded-md bg-sky-100 text-sky-700 shrink-0"><Phone className="w-3 h-3" /></span>
+                                      <span>{mem.phone || '-'}</span>
+                                    </a>
+                                  </td>
+                                  <td className="py-2.5 px-3.5 text-xs whitespace-nowrap">
+                                    <p className="font-semibold text-slate-800">{mem.deDeviceModel}</p>
+                                    <p className="text-[10.5px] font-mono text-slate-500">IMEI: {mem.deImei}</p>
+                                  </td>
+                                  <td className="py-2.5 px-3.5 text-xs whitespace-nowrap">
+                                    {mem.deStatus === 'อนุมัติแล้ว' ? (
+                                      <div className="space-y-0.5">
+                                        <span className="text-emerald-700 font-bold inline-flex items-center gap-1">
+                                          <CheckCircle2 className="w-3.5 h-3.5" /> อนุมัติแล้ว
+                                        </span>
+                                        <p className="text-[10px] font-mono text-slate-500">{mem.deApprovedDate}</p>
+                                      </div>
+                                    ) : (
+                                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-bold text-[11px]">
+                                        <Clock className="w-3 h-3" /> รอตรวจสอบ
+                                      </span>
+                                    )}
+                                  </td>
+                                  <td className="py-2 px-3 whitespace-nowrap">
+                                    {renderLoginStatsButton(mem.sourceMember || mem)}
+                                  </td>
+                                  <td className="py-2.5 px-3 text-center whitespace-nowrap">
+                                    {mem.sourceMember ? (
+                                      <div className="flex items-center justify-center gap-1.5">
+                                        <button
+                                          type="button"
+                                          onClick={() => setEditingMember(mem.sourceMember)}
+                                          className="p-1.5 text-slate-500 hover:text-cyan-700 hover:bg-cyan-50 rounded-lg border border-slate-200 transition cursor-pointer"
+                                          title="แก้ไขข้อมูลสมาชิก"
+                                        >
+                                          <Pencil className="w-3.5 h-3.5" />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => setPreviewCertMember(mem.sourceMember)}
+                                          className="px-2 py-1 bg-slate-100 hover:bg-sky-50 text-slate-800 border border-slate-200 rounded-lg text-[11px] font-semibold transition cursor-pointer"
+                                          title="ดูหนังสือรับรอง"
+                                        >
+                                          หนังสือรับรอง
+                                        </button>
+                                      </div>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        onClick={() => setActiveTab('de_requests')}
+                                        className="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded-lg text-[11px] font-semibold cursor-pointer"
+                                      >
+                                        ดูคำขอ DE
+                                      </button>
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* ================= REPORT 2: สมาชิกสมาคมวิทยุสมัครเล่นสมิหลา จ.สงขลา ================= */}
+              {memberReportType === 'association' && (
+                <div className="space-y-5">
               
               {/* Header & Excel Action Buttons */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                  <h1 className="text-xl font-bold text-slate-900 tracking-tight">ทำเนียบสมาชิก & จัดการสิทธิ์</h1>
+                  <h1 className="text-xl font-bold text-slate-900 tracking-tight">สมาชิกสมาคมวิทยุสมัครเล่นสมิหลา จ.สงขลา</h1>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    จัดการข้อมูลสมาชิก, นำเข้า-ส่งออก Excel, ตรวจสอบการหมดอายุ และพิมพ์หนังสือรับรอง
+                    จัดการข้อมูลสมาชิกสมาคม, นำเข้า-ส่งออก Excel, ตรวจสอบการหมดอายุ, สถิติเข้าระบบ และพิมพ์หนังสือรับรอง
                   </p>
                 </div>
 
@@ -1332,7 +1984,7 @@ export default function AdminDashboard({
                       : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
                   }`}
                 >
-                  ทั้งหมด ({membersList.length})
+                  ทั้งหมด ({associationReportAll.length})
                 </button>
 
                 <button
@@ -1343,18 +1995,7 @@ export default function AdminDashboard({
                       : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
                   }`}
                 >
-                  👑 แอดมิน ({membersList.filter(m => m.role === 'admin').length})
-                </button>
-
-                <button
-                  onClick={() => setMemberRoleFilter('website')}
-                  className={`px-3 py-1.5 rounded-lg font-medium transition cursor-pointer flex items-center gap-1 shrink-0 whitespace-nowrap ${
-                    memberRoleFilter === 'website'
-                      ? 'bg-sky-700 text-white font-bold shadow-xs'
-                      : 'bg-white text-sky-800 hover:bg-sky-50 border border-sky-200'
-                  }`}
-                >
-                  🌐 สมาชิกเว็บไซต์ ({membersList.filter(m => m.accountType === 'website_member' || m.isAssociationMember === false || m.status === 'สมาชิกเว็บไซต์').length})
+                  👑 แอดมิน ({associationReportAll.filter(m => m.role === 'admin').length})
                 </button>
 
                 <button
@@ -1461,6 +2102,7 @@ export default function AdminDashboard({
                           <th className="py-3 px-3.5 font-bold min-w-[160px] whitespace-nowrap">เบอร์โทรศัพท์ (กดโทรได้)</th>
                           <th className="py-3 px-3.5 font-bold min-w-[180px] whitespace-nowrap">ประเภท & อายุสมาชิก</th>
                           <th className="py-3 px-3.5 font-bold min-w-[170px] whitespace-nowrap">สถานะสิทธิ์</th>
+                          <th className="py-3 px-3.5 font-bold min-w-[175px] whitespace-nowrap">สถิติเข้าระบบย้อนหลัง</th>
                           <th className="py-3 px-3.5 font-bold min-w-[240px] text-center whitespace-nowrap">การจัดการ & หนังสือรับรอง</th>
                         </tr>
                       </thead>
@@ -1468,7 +2110,7 @@ export default function AdminDashboard({
                       <tbody className="divide-y divide-slate-200">
                         {filteredMembers.length === 0 ? (
                           <tr>
-                            <td colSpan={9} className="py-12 text-center text-slate-500">
+                            <td colSpan={10} className="py-12 text-center text-slate-500">
                               <Users className="w-10 h-10 text-slate-300 mx-auto mb-2" />
                               <p className="font-semibold text-sm">ไม่พบข้อมูลสมาชิกตามคำค้นหา</p>
                             </td>
@@ -1631,7 +2273,12 @@ export default function AdminDashboard({
                                   )}
                                 </td>
 
-                                {/* SCROLLABLE COLUMN 9: การจัดการ & หนังสือรับรอง */}
+                                {/* SCROLLABLE COLUMN 9: สถิติเข้าระบบย้อนหลัง (กดเปิดป๊อบอัพสถิติรายเดือน/รายปี) */}
+                                <td className="py-2 px-3 whitespace-nowrap min-w-[175px]">
+                                  {renderLoginStatsButton(mem)}
+                                </td>
+
+                                {/* SCROLLABLE COLUMN 10: การจัดการ & หนังสือรับรอง */}
                                 <td className="py-2.5 px-3.5 text-center min-w-[240px] whitespace-nowrap">
                                   <div className="flex items-center justify-center gap-1.5 flex-nowrap">
                                     {/* เปิดดูใบสมัคร */}
@@ -1979,6 +2626,8 @@ export default function AdminDashboard({
                 )}
               </div>
             )}
+              </div>
+              )}
             </div>
           )}
 
@@ -3331,6 +3980,13 @@ export default function AdminDashboard({
       <TelegramSettingsModal
         isOpen={isTelegramModalOpen}
         onClose={() => setIsTelegramModalOpen(false)}
+      />
+
+      {/* Modal สถิติการเข้าระบบย้อนหลัง (รายเดือน / รายปี เฉพาะเดือนที่มีการใช้งาน) */}
+      <LoginHistoryModal
+        isOpen={Boolean(loginHistoryMember)}
+        member={loginHistoryMember}
+        onClose={() => setLoginHistoryMember(null)}
       />
 
     </div>

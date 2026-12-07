@@ -240,25 +240,58 @@ export default function App() {
         });
       }).catch(() => {});
 
-      // 3. Sync Central Members List (Authoritative Cloud Source of Truth so deletions & approvals sync across all devices)
+      // 3. Sync Central Members List (Authoritative Cloud Source of Truth, merging local + cloud loginHistory)
       fetchCentralMembers().then(cloudMembers => {
         if (!isMounted || !Array.isArray(cloudMembers) || cloudMembers.length === 0) return;
-        const sortedCloud = [...cloudMembers].sort((a, b) => {
-          if (a.callsign === 'E26ECG') return -1;
-          if (b.callsign === 'E26ECG') return 1;
-          return 0;
+        setMembersList(prevLocal => {
+          const mergedCloud = cloudMembers.map(cm => {
+            const cmCitizen = String(cm.citizenId || '').replace(/\D/g, '');
+            const localMatch = prevLocal.find(
+              lm =>
+                (cm.id && lm.id === cm.id) ||
+                (cmCitizen && String(lm.citizenId || '').replace(/\D/g, '') === cmCitizen) ||
+                (cm.callsign && cm.callsign !== '-' && lm.callsign === cm.callsign)
+            );
+            const cloudHist = Array.isArray(cm.loginHistory) ? cm.loginHistory : [];
+            const localHist = Array.isArray(localMatch?.loginHistory) ? localMatch.loginHistory : [];
+            const combinedSet = new Set([...localHist, ...cloudHist]);
+            const mergedHistory = Array.from(combinedSet)
+              .filter(Boolean)
+              .sort((a, b) => new Date(b).getTime() - new Date(a).getTime())
+              .slice(0, 1000);
+
+            if (mergedHistory.length > 0) {
+              return {
+                ...cm,
+                loginHistory: mergedHistory,
+                lastLoginAt: mergedHistory[0],
+                totalLoginCount: mergedHistory.length,
+              };
+            }
+            return cm;
+          });
+
+          const sortedCloud = [...mergedCloud].sort((a, b) => {
+            if (a.callsign === 'E26ECG') return -1;
+            if (b.callsign === 'E26ECG') return 1;
+            return 0;
+          });
+          try {
+            localStorage.setItem('samila_members_list_v2', JSON.stringify(sortedCloud));
+          } catch (e) {}
+          return sortedCloud;
         });
-        setMembersList(sortedCloud);
-        try {
-          localStorage.setItem('samila_members_list_v2', JSON.stringify(sortedCloud));
-        } catch (e) {}
 
         // Automatically update currentUser status if approved by admin on another device
         setCurrentUser(curr => {
           if (!curr) return null;
           const matched = cloudMembers.find(m => (curr.id && m.id === curr.id) || (curr.citizenId && m.citizenId === curr.citizenId));
           if (matched && (matched.status !== curr.status || matched.memberStatus !== curr.memberStatus || matched.memberId !== curr.memberId)) {
-            const updatedCurr = { ...curr, ...matched };
+            const mergedHist = Array.from(new Set([
+              ...(Array.isArray(curr.loginHistory) ? curr.loginHistory : []),
+              ...(Array.isArray(matched.loginHistory) ? matched.loginHistory : [])
+            ])).sort((a, b) => new Date(b).getTime() - new Date(a).getTime());
+            const updatedCurr = { ...curr, ...matched, loginHistory: mergedHist, lastLoginAt: mergedHist[0] || curr.lastLoginAt };
             try {
               localStorage.setItem('samila_current_user', JSON.stringify(updatedCurr));
             } catch (e) {}
@@ -555,20 +588,93 @@ export default function App() {
     setTimeout(() => setToastMessage(null), 3500);
   };
 
+  // Record a login timestamp for a member and persist to localStorage + central cloud
+  const recordMemberLogin = (userObj) => {
+    if (!userObj) return userObj;
+    const nowIso = new Date().toISOString();
+    const cleanCitizen = String(userObj.citizenId || '').replace(/\D/g, '');
+    const existingInList = membersList.find(
+      (m) =>
+        (userObj.id && m.id === userObj.id) ||
+        (cleanCitizen && String(m.citizenId || '').replace(/\D/g, '') === cleanCitizen) ||
+        (userObj.callsign && userObj.callsign !== '-' && m.callsign === userObj.callsign)
+    );
+    const prevHistory = Array.isArray(existingInList?.loginHistory)
+      ? existingInList.loginHistory
+      : Array.isArray(userObj.loginHistory)
+        ? userObj.loginHistory
+        : [];
+    const nextHistory = [nowIso, ...prevHistory].slice(0, 1000);
+    const enrichedUser = {
+      ...(existingInList || {}),
+      ...userObj,
+      loginHistory: nextHistory,
+      lastLoginAt: nowIso,
+      totalLoginCount: nextHistory.length,
+    };
+
+    if (existingInList) {
+      setMembersList((prev) => {
+        const updated = prev.map((m) => {
+          const mCitizen = String(m.citizenId || '').replace(/\D/g, '');
+          const isMatch =
+            (enrichedUser.id && m.id === enrichedUser.id) ||
+            (cleanCitizen && mCitizen === cleanCitizen) ||
+            (enrichedUser.callsign && enrichedUser.callsign !== '-' && m.callsign === enrichedUser.callsign);
+          if (isMatch) {
+            const mHist = Array.isArray(m.loginHistory) ? m.loginHistory : [];
+            const mergedHist = mHist[0] === nowIso ? mHist : [nowIso, ...mHist].slice(0, 1000);
+            return {
+              ...m,
+              loginHistory: mergedHist,
+              lastLoginAt: nowIso,
+              totalLoginCount: mergedHist.length,
+            };
+          }
+          return m;
+        });
+        try {
+          localStorage.setItem('samila_members_list_v2', JSON.stringify(updated));
+        } catch (e) {}
+        syncMembersToCentral(updated).catch(() => {});
+        return updated;
+      });
+    }
+
+    try {
+      sessionStorage.setItem('samila_session_login_logged', enrichedUser.id || enrichedUser.callsign || '1');
+    } catch (e) {}
+
+    return enrichedUser;
+  };
+
+  // Record 1 session visit when an already-logged-in user opens the app in a fresh browser session
+  useEffect(() => {
+    if (!currentUser) return;
+    try {
+      const sessionKey = currentUser.id || currentUser.callsign || '1';
+      if (sessionStorage.getItem('samila_session_login_logged') === sessionKey) return;
+      const updatedUser = recordMemberLogin(currentUser);
+      setCurrentUser(updatedUser);
+      localStorage.setItem('samila_current_user', JSON.stringify(updatedUser));
+    } catch (e) {}
+  }, [currentUser?.id]);
+
   // Login handler
-  const handleLoginSuccess = (user) => {
-    setCurrentUser(user);
+  const handleLoginSuccess = (user, options = {}) => {
+    const finalUser = options.skipLoginRecord ? user : recordMemberLogin(user);
+    setCurrentUser(finalUser);
     setActiveLandingTab('home');
     try {
-      localStorage.setItem('samila_current_user', JSON.stringify(user));
+      localStorage.setItem('samila_current_user', JSON.stringify(finalUser));
     } catch (e) {
       console.error(e);
     }
-    const isWebOnly = user.accountType === 'website_member' || user.isAssociationMember === false || user.status === 'สมาชิกเว็บไซต์';
-    showToast(`เข้าสู่ระบบสำเร็จ! ยินดีต้อนรับ ${user.callsign && user.callsign !== '-' ? user.callsign + ' ' : ''}(${user.fullName})`);
+    const isWebOnly = finalUser.accountType === 'website_member' || finalUser.isAssociationMember === false || finalUser.status === 'สมาชิกเว็บไซต์';
+    showToast(`เข้าสู่ระบบสำเร็จ! ยินดีต้อนรับ ${finalUser.callsign && finalUser.callsign !== '-' ? finalUser.callsign + ' ' : ''}(${finalUser.fullName})`);
 
     // Only prompt for callsign on official association members awaiting callsign (not website-only visitors)
-    if (!isWebOnly && (!user.callsign || user.callsign === '-' || user.callsign === 'รอรับ Callsign')) {
+    if (!isWebOnly && (!finalUser.callsign || finalUser.callsign === '-' || finalUser.callsign === 'รอรับ Callsign')) {
       setTimeout(() => {
         setIsCallsignPromptOpen(true);
       }, 700);
@@ -582,6 +688,7 @@ export default function App() {
     setGateStep('welcome');
     try {
       localStorage.removeItem('samila_current_user');
+      sessionStorage.removeItem('samila_session_login_logged');
     } catch (e) {
       console.error(e);
     }
@@ -685,13 +792,23 @@ export default function App() {
     showToast("บันทึกข้อมูลช่องความถี่สแตนด์บาย 3 อุปกรณ์เรียบร้อยแล้ว");
   };
 
-  // Website Member Register success handler (ฟรี - เข้าชมเว็บได้ทันที)
+  // Website Member Register success handler (ฟรี - เข้าชมเว็บได้ทันที พร้อมบันทึกประวัติเข้าระบบครั้งแรก)
   const handleWebsiteRegisterSuccess = (newWebMember) => {
-    const updated = [newWebMember, ...membersList];
+    const nowIso = new Date().toISOString();
+    const enrichedWebMember = {
+      ...newWebMember,
+      loginHistory: [nowIso],
+      lastLoginAt: nowIso,
+      totalLoginCount: 1,
+    };
+    const updated = [enrichedWebMember, ...membersList];
     handleUpdateMembersList(updated);
-    saveNewMemberToCentral(newWebMember).catch(() => {});
-    handleLoginSuccess(newWebMember);
-    showToast(`ลงทะเบียนเว็บไซต์เรียบร้อยแล้ว! ยินดีต้อนรับคุณ ${newWebMember.fullName}`);
+    saveNewMemberToCentral(enrichedWebMember).catch(() => {});
+    try {
+      sessionStorage.setItem('samila_session_login_logged', enrichedWebMember.id || '1');
+    } catch (e) {}
+    handleLoginSuccess(enrichedWebMember, { skipLoginRecord: true });
+    showToast(`ลงทะเบียนเว็บไซต์เรียบร้อยแล้ว! ยินดีต้อนรับคุณ ${enrichedWebMember.fullName}`);
   };
 
   // Association Member Register success handler
